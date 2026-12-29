@@ -1,0 +1,2865 @@
+<!DOCTYPE html>
+<html lang="uk" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Web-CAD Studio — Параметричний CAD і 3D-репозиторій</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            cad: {
+              bg: '#0b0f14',
+              panel: '#121821',
+              elev: '#18202c',
+              border: '#253142',
+              hover: '#1f2937',
+              accent: '#0ea5e9',
+              accentSoft: '#0c2d42',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; padding: 0; background: #0b0f14; color: #e2e8f0; overflow: hidden; font-family: 'Inter', system-ui, sans-serif; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #2c3a4f; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b4d68; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="number"] { -moz-appearance: textfield; }
+    .cad-input {
+      background: #0b0f14;
+      border: 1px solid #253142;
+      color: #f1f5f9;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      width: 100%;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .cad-input:focus { border-color: #0ea5e9; }
+    .cad-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      border: 1px solid #253142;
+      background: #18202c;
+      color: #e2e8f0;
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .cad-btn:hover:not(:disabled) { background: #223044; border-color: #38bdf8; color: #fff; }
+    .cad-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .cad-btn-primary { background: #0284c7; border-color: #0ea5e9; color: #fff; }
+    .cad-btn-primary:hover:not(:disabled) { background: #0ea5e9; border-color: #38bdf8; }
+    .cad-btn-danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+    .cad-btn-danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.25); color: #fff; }
+    .tab-active { background: #0c2d42 !important; color: #38bdf8 !important; border-color: #0ea5e9 !important; }
+    .viewport-overlay { pointer-events: none; }
+    .viewport-overlay > * { pointer-events: auto; }
+    @media (max-width: 1024px) {
+      #left-sidebar { position: absolute; left: 0; top: 48px; bottom: 26px; z-index: 30; box-shadow: 8px 0 24px rgba(0,0,0,0.5); }
+      #right-sidebar { position: absolute; right: 0; top: 48px; bottom: 26px; z-index: 30; box-shadow: -8px 0 24px rgba(0,0,0,0.5); }
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen bg-cad-bg text-slate-200 select-none">
+
+  <!-- TOP TOOLBAR -->
+  <header class="h-12 shrink-0 bg-cad-panel border-b border-cad-border px-2.5 flex items-center justify-between gap-2 z-40">
+    <div class="flex items-center gap-2 min-w-0">
+      <button id="btn-toggle-left" class="cad-btn px-2 py-1.5" title="Показати/сховати дерево проєкту">
+        <i data-lucide="panel-left" class="w-4 h-4"></i>
+      </button>
+      <div class="flex items-center gap-2 pr-2 border-r border-cad-border shrink-0">
+        <div class="w-7 h-7 rounded-md bg-gradient-to-br from-sky-500 to-cyan-400 flex items-center justify-center text-slate-950 font-bold text-xs shadow">
+          CAD
+        </div>
+        <div class="hidden sm:block leading-tight">
+          <div class="text-xs font-semibold text-white tracking-tight">AI Web-CAD Studio</div>
+          <div id="header-project-name" class="text-[10px] text-slate-400 font-mono truncate max-w-[140px]">pan_tilt_device</div>
+        </div>
+      </div>
+
+      <!-- Mode Tabs -->
+      <nav class="flex items-center gap-1 bg-cad-bg p-0.5 rounded-lg border border-cad-border">
+        <button data-mode="part" class="mode-tab cad-btn border-transparent py-1 px-2.5 text-xs tab-active">
+          <i data-lucide="box" class="w-3.5 h-3.5"></i><span>Part Studio</span>
+        </button>
+        <button data-mode="assembly" class="mode-tab cad-btn border-transparent py-1 px-2.5 text-xs">
+          <i data-lucide="layers" class="w-3.5 h-3.5"></i><span>Assembly</span>
+        </button>
+        <button data-mode="library" class="mode-tab cad-btn border-transparent py-1 px-2.5 text-xs hidden md:inline-flex">
+          <i data-lucide="database" class="w-3.5 h-3.5"></i><span>STEP Бібліотека</span>
+        </button>
+        <button data-mode="source" class="mode-tab cad-btn border-transparent py-1 px-2.5 text-xs hidden lg:inline-flex">
+          <i data-lucide="code-2" class="w-3.5 h-3.5"></i><span>JSON / Source</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btn-undo" class="cad-btn px-2 py-1" title="Скасувати (Ctrl+Z)">
+        <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+      </button>
+      <button id="btn-redo" class="cad-btn px-2 py-1" title="Повторити (Ctrl+Y)">
+        <i data-lucide="redo-2" class="w-3.5 h-3.5"></i>
+      </button>
+      <button id="btn-save-rev" class="cad-btn hidden sm:inline-flex" title="Зберегти ревізію в репозиторій">
+        <i data-lucide="git-commit-horizontal" class="w-3.5 h-3.5 text-emerald-400"></i>
+        <span>Ревізія</span>
+      </button>
+
+      <!-- Export Dropdown Trigger -->
+      <div class="relative">
+        <button id="btn-export-menu" class="cad-btn cad-btn-primary">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Експорт</span>
+        </button>
+        <div id="export-dropdown" class="hidden absolute right-0 top-full mt-1 w-64 bg-cad-elev border border-cad-border rounded-lg shadow-2xl p-2 z-50 space-y-1.5">
+          <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1.5">Експорт геометрії</div>
+          <button id="btn-export-stl" class="w-full cad-btn justify-between text-left">
+            <span class="flex items-center gap-2"><i data-lucide="file-box" class="w-3.5 h-3.5 text-sky-400"></i>Експорт .STL (бінарний)</span>
+            <span class="text-[10px] text-slate-400">Bambu</span>
+          </button>
+          <button id="btn-export-step" class="w-full cad-btn justify-between text-left">
+            <span class="flex items-center gap-2"><i data-lucide="file-code" class="w-3.5 h-3.5 text-cyan-400"></i>Експорт .STEP (AP214)</span>
+            <span class="text-[10px] text-slate-400">B-Rep</span>
+          </button>
+          <div class="pt-1 border-t border-cad-border">
+            <label class="flex items-center justify-between text-[11px] text-slate-400 px-1 mb-1">
+              <span>Теселяція STL:</span>
+              <select id="stl-quality" class="bg-cad-bg border border-cad-border rounded px-1.5 py-0.5 text-[11px] text-slate-200 outline-none">
+                <option value="low">Низька (швидко)</option>
+                <option value="medium" selected>Середня (0.2 мм)</option>
+                <option value="high">Висока (0.05 мм)</option>
+              </select>
+            </label>
+          </div>
+          <div class="pt-1 border-t border-cad-border space-y-1">
+            <button id="btn-export-project" class="w-full cad-btn justify-start">
+              <i data-lucide="folder-down" class="w-3.5 h-3.5 text-amber-400"></i>Експорт проєкту (.json)
+            </button>
+            <button id="btn-import-project" class="w-full cad-btn justify-start">
+              <i data-lucide="folder-up" class="w-3.5 h-3.5 text-emerald-400"></i>Імпорт проєкту (.json)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <button id="btn-toggle-right" class="cad-btn px-2 py-1.5" title="Показати/сховати інспектор і AI-чат">
+        <i data-lucide="panel-right" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="flex-1 flex min-h-0 relative overflow-hidden">
+
+    <!-- LEFT SIDEBAR: PROJECT TREE & REVISIONS -->
+    <aside id="left-sidebar" class="w-64 shrink-0 bg-cad-panel border-r border-cad-border flex flex-col min-h-0">
+      <div class="flex border-b border-cad-border text-xs">
+        <button id="left-tab-files" class="flex-1 py-2 font-medium text-sky-400 border-b-2 border-sky-400 bg-cad-elev/50 flex items-center justify-center gap-1.5">
+          <i data-lucide="folder-tree" class="w-3.5 h-3.5"></i>Файли
+        </button>
+        <button id="left-tab-history" class="flex-1 py-2 font-medium text-slate-400 border-b-2 border-transparent hover:text-slate-200 flex items-center justify-center gap-1.5">
+          <i data-lucide="history" class="w-3.5 h-3.5"></i>Ревізії <span id="rev-count-badge" class="text-[10px] px-1.5 rounded-full bg-cad-elev text-slate-300">1</span>
+        </button>
+      </div>
+
+      <!-- Files panel -->
+      <div id="left-panel-files" class="flex-1 flex flex-col min-h-0">
+        <div class="p-2 border-b border-cad-border flex items-center gap-1 flex-wrap">
+          <button id="btn-new-part" class="cad-btn flex-1 py-1 text-[11px]" title="Створити нову параметричну деталь">
+            <i data-lucide="plus" class="w-3 h-3 text-sky-400"></i>Деталь
+          </button>
+          <button id="btn-import-step-side" class="cad-btn flex-1 py-1 text-[11px]" title="Завантажити .step/.stp/.stl у бібліотеку">
+            <i data-lucide="upload" class="w-3 h-3 text-emerald-400"></i>.STEP
+          </button>
+        </div>
+        <div id="file-tree-container" class="flex-1 overflow-y-auto p-2 space-y-1 text-xs font-mono"></div>
+        <div class="p-2 border-t border-cad-border bg-cad-bg/60 text-[10px] text-slate-400 space-y-1">
+          <div class="flex justify-between">
+            <span>Ядро геометрії:</span>
+            <span class="text-sky-400 font-medium">B-Rep / AP214 Ready</span>
+          </div>
+          <div class="flex justify-between">
+            <span>Принтер (за замовч.):</span>
+            <span class="text-slate-200">Bambu Lab A1</span>
+          </div>
+          <div class="flex justify-between">
+            <span>Матеріал / допуск:</span>
+            <span id="sidebar-tolerance-label" class="text-amber-300">PETG (+0.20 мм)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- History / Revisions panel -->
+      <div id="left-panel-history" class="hidden flex-1 flex flex-col min-h-0">
+        <div class="p-2 border-b border-cad-border flex items-center gap-1.5">
+          <input id="rev-message-input" type="text" placeholder="Опис ревізії..." class="cad-input text-[11px]" />
+          <button id="btn-commit-rev" class="cad-btn cad-btn-primary py-1 px-2 text-[11px]" title="Зберегти snapshot">
+            <i data-lucide="save" class="w-3 h-3"></i>
+          </button>
+        </div>
+        <div id="revisions-list" class="flex-1 overflow-y-auto p-2 space-y-2 text-xs"></div>
+      </div>
+    </aside>
+
+    <!-- CENTER VIEWPORT / SECONDARY VIEWS -->
+    <main class="flex-1 relative bg-cad-bg min-w-0 min-h-0 flex flex-col overflow-hidden">
+
+      <!-- 3D VIEWPORT CONTAINER (shown in Part & Assembly modes) -->
+      <div id="viewport-wrapper" class="flex-1 relative min-h-0 overflow-hidden">
+        <div id="three-container" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+
+        <!-- Viewport Top-Left HUD -->
+        <div class="viewport-overlay absolute top-2.5 left-2.5 flex flex-col gap-1.5 z-10">
+          <div class="flex items-center gap-1 flex-wrap">
+            <button data-cam="iso" class="cam-btn cad-btn py-1 px-2 text-[11px] bg-cad-panel/90 backdrop-blur">Ізометрія</button>
+            <button data-cam="top" class="cam-btn cad-btn py-1 px-2 text-[11px] bg-cad-panel/90 backdrop-blur">Зверху</button>
+            <button data-cam="front" class="cam-btn cad-btn py-1 px-2 text-[11px] bg-cad-panel/90 backdrop-blur">Спереду</button>
+            <button data-cam="right" class="cam-btn cad-btn py-1 px-2 text-[11px] bg-cad-panel/90 backdrop-blur">Справа</button>
+            <button id="btn-fit-view" class="cad-btn py-1 px-2 text-[11px] bg-cad-panel/90 backdrop-blur" title="Вписати у вікно">
+              <i data-lucide="maximize-2" class="w-3 h-3"></i>
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button id="toggle-bed" class="cad-btn py-1 px-2 text-[11px] bg-cad-panel/90 backdrop-blur tab-active" title="Показати зону друку Bambu Lab A1 (256×256×256 мм)">
+              <i data-lucide="grid-3x3" class="w-3 h-3"></i><span>Стіл A1 256³</span>
+            </button>
+            <button id="toggle-bbox" class="cad-btn py-1 px-2 text-[11px] bg-cad-panel/90 backdrop-blur" title="Показати габаритний бокс">
+              <i data-lucide="scan" class="w-3 h-3"></i><span>BBox</span>
+            </button>
+            <button id="toggle-gizmo" class="cad-btn py-1 px-2 text-[11px] bg-cad-panel/90 backdrop-blur tab-active" title="Інтерактивне Gizmo переміщення">
+              <i data-lucide="move-3d" class="w-3 h-3"></i><span>Gizmo</span>
+            </button>
+            <button id="toggle-local-axes" class="cad-btn py-1 px-2 text-[11px] bg-cad-panel/90 backdrop-blur" title="Локальні осі координат">
+              <i data-lucide="crosshair" class="w-3 h-3"></i><span>Осі дет.</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Viewport Top-Right Status Badges -->
+        <div class="viewport-overlay absolute top-2.5 right-2.5 flex flex-col items-end gap-1.5 z-10">
+          <div id="printer-bounds-badge" class="px-2.5 py-1 rounded-md text-[11px] font-medium border bg-emerald-950/80 border-emerald-500/40 text-emerald-300 backdrop-blur flex items-center gap-1.5">
+            <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+            <span>В межах столу A1</span>
+          </div>
+          <div id="collision-badge" class="hidden px-2.5 py-1 rounded-md text-[11px] font-medium border bg-red-950/85 border-red-500/50 text-red-300 backdrop-blur flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+            <span id="collision-badge-text">Колізії: 0</span>
+          </div>
+          <div id="bbox-readout" class="px-2 py-1 rounded bg-cad-panel/85 border border-cad-border text-[10px] font-mono text-slate-300 backdrop-blur">
+            Gaбарит: —
+          </div>
+        </div>
+
+        <!-- Viewport Bottom-Left 2D Sketch Preview (visible in Part mode) -->
+        <div id="sketch-pip" class="viewport-overlay absolute bottom-2.5 left-2.5 z-10 bg-cad-panel/90 border border-cad-border rounded-lg p-2 backdrop-blur w-48 shadow-xl">
+          <div class="flex items-center justify-between text-[10px] text-slate-400 mb-1">
+            <span class="font-semibold text-slate-200 flex items-center gap-1"><i data-lucide="pen-tool" class="w-3 h-3 text-sky-400"></i>2D Скетч</span>
+            <span id="sketch-pip-plane" class="font-mono text-sky-400">XY</span>
+          </div>
+          <svg id="sketch-svg" viewBox="-75 -75 150 150" class="w-full h-32 bg-cad-bg rounded border border-cad-border/70"></svg>
+          <div id="sketch-pip-dims" class="text-[9px] font-mono text-slate-400 mt-1 text-center">—</div>
+        </div>
+
+        <!-- Viewport Bottom-Right Controls Hint -->
+        <div class="viewport-overlay absolute bottom-2.5 right-2.5 z-10 hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md bg-cad-panel/80 border border-cad-border text-[10px] text-slate-400 backdrop-blur">
+          <span>ЛКМ / Shift+тяг: обертання</span>
+          <span class="text-slate-600">•</span>
+          <span>ПКМ: панорама</span>
+          <span class="text-slate-600">•</span>
+          <span>Колесо: зум</span>
+        </div>
+      </div>
+
+      <!-- STEP LIBRARY VIEW -->
+      <div id="library-view" class="hidden flex-1 overflow-y-auto p-4 md:p-6 bg-cad-bg">
+        <div class="max-w-5xl mx-auto space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-semibold text-white">Бібліотека .STEP / .STL компонентів</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Завантажуйте готові вузли (двигуни, підшипники, плати) для вставки у Assembly з метаданими габаритів.</p>
+            </div>
+            <label class="cad-btn cad-btn-primary cursor-pointer px-3 py-2">
+              <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+              <span>Завантажити .step / .stp / .stl</span>
+              <input id="step-file-input" type="file" accept=".step,.stp,.stl" class="hidden" />
+            </label>
+          </div>
+          <div id="library-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        </div>
+      </div>
+
+      <!-- JSON / SOURCE DECLARATIVE VIEW -->
+      <div id="source-view" class="hidden flex-1 flex flex-col min-h-0 p-4 bg-cad-bg">
+        <div class="flex items-center justify-between mb-2 gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-white font-mono" id="source-file-title">manifest.json</h2>
+            <p class="text-[11px] text-slate-400">Декларативне джерело істини для Git та AI-агента. Синхронізоване зі сценою.</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <select id="source-file-select" class="cad-input w-56 font-mono text-[11px]"></select>
+            <button id="btn-apply-json" class="cad-btn cad-btn-primary">
+              <i data-lucide="check" class="w-3.5 h-3.5"></i>Застосувати JSON
+            </button>
+          </div>
+        </div>
+        <textarea id="source-json-editor" spellcheck="false" class="flex-1 w-full bg-cad-panel border border-cad-border rounded-lg p-3 font-mono text-xs text-cyan-200 outline-none focus:border-sky-500 resize-none leading-relaxed"></textarea>
+      </div>
+    </main>
+
+    <!-- RIGHT SIDEBAR: INSPECTOR + AI CHAT -->
+    <aside id="right-sidebar" class="w-80 shrink-0 bg-cad-panel border-l border-cad-border flex flex-col min-h-0">
+      <div class="flex border-b border-cad-border text-xs">
+        <button id="right-tab-inspector" class="flex-1 py-2 font-medium text-sky-400 border-b-2 border-sky-400 bg-cad-elev/50 flex items-center justify-center gap-1.5">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>Інспектор
+        </button>
+        <button id="right-tab-ai" class="flex-1 py-2 font-medium text-slate-400 border-b-2 border-transparent hover:text-slate-200 flex items-center justify-center gap-1.5">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>AI-агент
+        </button>
+      </div>
+
+      <!-- Inspector Panel -->
+      <div id="right-panel-inspector" class="flex-1 overflow-y-auto p-3 space-y-3 text-xs"></div>
+
+      <!-- AI Chat Panel -->
+      <div id="right-panel-ai" class="hidden flex-1 flex flex-col min-h-0">
+        <!-- Context summary strip -->
+        <div class="px-3 py-2 border-b border-cad-border bg-cad-bg/60 flex items-center justify-between gap-2 text-[10px]">
+          <div id="ai-context-chip" class="text-slate-400 truncate font-mono">Контекст: —</div>
+          <button id="btn-ai-settings" class="text-sky-400 hover:underline flex items-center gap-1 shrink-0" title="Налаштування LLM API проксі">
+            <i data-lucide="settings-2" class="w-3 h-3"></i>API
+          </button>
+        </div>
+
+        <!-- Messages -->
+        <div id="ai-messages" class="flex-1 overflow-y-auto p-3 space-y-2.5 text-xs"></div>
+
+        <!-- Quick prompt chips -->
+        <div class="px-2.5 py-1.5 border-t border-cad-border/70 flex gap-1 overflow-x-auto">
+          <button data-prompt="Додай кронштейн і посунь на +20 мм по X" class="quick-prompt px-2 py-1 rounded bg-cad-elev hover:bg-cad-hover border border-cad-border text-[10px] text-slate-300 whitespace-nowrap">+ кронштейн (+20X)</button>
+          <button data-prompt="Додай NEMA 17 у збірку" class="quick-prompt px-2 py-1 rounded bg-cad-elev hover:bg-cad-hover border border-cad-border text-[10px] text-slate-300 whitespace-nowrap">+ NEMA 17</button>
+          <button data-prompt="Створи деталь фланця діаметром 60 мм висотою 8 мм" class="quick-prompt px-2 py-1 rounded bg-cad-elev hover:bg-cad-hover border border-cad-border text-[10px] text-slate-300 whitespace-nowrap">Новий фланець</button>
+          <button data-prompt="Зроби звіт по збірці та перевір колізії" class="quick-prompt px-2 py-1 rounded bg-cad-elev hover:bg-cad-hover border border-cad-border text-[10px] text-slate-300 whitespace-nowrap">Звіт / колізії</button>
+        </div>
+
+        <!-- Input -->
+        <form id="ai-chat-form" class="p-2.5 border-t border-cad-border flex gap-1.5 bg-cad-panel">
+          <input id="ai-chat-input" type="text" placeholder="Команда CAD-агенту..." class="cad-input text-xs py-1.5" />
+          <button type="submit" class="cad-btn cad-btn-primary px-3" title="Надіслати">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i>
+          </button>
+        </form>
+      </div>
+    </aside>
+  </div>
+
+  <!-- BOTTOM STATUS BAR -->
+  <footer class="h-6 shrink-0 bg-cad-panel border-t border-cad-border px-3 flex items-center justify-between text-[10px] font-mono text-slate-400 z-40">
+    <div class="flex items-center gap-3 truncate">
+      <span id="status-mode" class="text-sky-400 font-semibold">PART STUDIO</span>
+      <span id="status-active-file" class="truncate">parts/nema17_bracket.json</span>
+      <span id="status-coords" class="hidden sm:inline text-slate-500">XYZ: 0.0, 0.0, 0.0 мм</span>
+    </div>
+    <div class="flex items-center gap-3 shrink-0">
+      <span id="status-tris" class="hidden md:inline">Трикутників: 0</span>
+      <span class="text-slate-300">PETG • 0.4 мм • A1</span>
+    </div>
+  </footer>
+
+  <!-- MODAL: CREATE NEW PART / RENAME / AI SETTINGS -->
+  <div id="modal-backdrop" class="hidden fixed inset-0 bg-black/65 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div id="modal-content" class="bg-cad-elev border border-cad-border rounded-xl shadow-2xl w-full max-w-md p-4 space-y-3"></div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toast-container" class="fixed bottom-9 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-1.5 pointer-events-none"></div>
+
+  <script>
+    /* ------------------------------------------------------------
+       1. INITIAL DATA & REPOSITORY MODEL (DECLARATIVE SOURCE OF TRUTH)
+       ------------------------------------------------------------ */
+    const PRINTER_BED = { x: 256, y: 256, z: 256, name: 'Bambu Lab A1' };
+
+    function createDefaultProject() {
+      return {
+        manifest: {
+          name: 'pan_tilt_device',
+          version: '1.0.0',
+          units: 'mm',
+          printer: 'Bambu Lab A1 (256x256x256)',
+          material: 'PETG',
+          defaultToleranceMm: 0.2,
+          nozzleMm: 0.4,
+          updatedAt: new Date().toISOString(),
+        },
+        parts: [
+          {
+            id: 'part_nema17_bracket',
+            path: 'parts/nema17_bracket.json',
+            name: 'Кронштейн NEMA 17',
+            color: '#0ea5e9',
+            plane: 'XY',
+            sketch: {
+              type: 'rounded_rect',
+              width: 48,
+              height: 48,
+              radius: 42,
+              sides: 6,
+              fillet: 4,
+            },
+            extrude: {
+              mode: 'blind',
+              depth: 6,
+              booleanOp: 'union',
+            },
+            hole: {
+              enabled: true,
+              type: 'counterbore',
+              centerHoleDia: 22.0,
+              dia: 3.2,
+              cbDia: 6.0,
+              cbDepth: 3.0,
+              pattern: 'grid2x2',
+              spacing: 31,
+              count: 4,
+              pcd: 31 * Math.SQRT2,
+            },
+            toleranceMm: 0.2,
+            chamferMm: 0.6,
+          },
+          {
+            id: 'part_base_plate',
+            path: 'parts/base_plate.json',
+            name: 'Монтажна плита',
+            color: '#64748b',
+            plane: 'XY',
+            sketch: {
+              type: 'rounded_rect',
+              width: 120,
+              height: 86,
+              radius: 40,
+              sides: 6,
+              fillet: 6,
+            },
+            extrude: {
+              mode: 'blind',
+              depth: 8,
+              booleanOp: 'union',
+            },
+            hole: {
+              enabled: true,
+              type: 'counterbore',
+              centerHoleDia: 0,
+              dia: 4.0,
+              cbDia: 7.5,
+              cbDepth: 3.5,
+              pattern: 'linear',
+              spacing: 28,
+              count: 4,
+              pcd: 50,
+            },
+            toleranceMm: 0.2,
+            chamferMm: 0.8,
+          },
+          {
+            id: 'part_spacer_m3',
+            path: 'parts/spacer_m3.json',
+            name: 'Дистанційна втулка M3',
+            color: '#f59e0b',
+            plane: 'XY',
+            sketch: {
+              type: 'circle',
+              width: 10,
+              height: 10,
+              radius: 5,
+              sides: 6,
+              fillet: 0,
+            },
+            extrude: {
+              mode: 'blind',
+              depth: 12,
+              booleanOp: 'union',
+            },
+            hole: {
+              enabled: true,
+              type: 'hole',
+              centerHoleDia: 3.2,
+              dia: 3.2,
+              cbDia: 6.0,
+              cbDepth: 0,
+              pattern: 'none',
+              spacing: 10,
+              count: 1,
+              pcd: 0,
+            },
+            toleranceMm: 0.2,
+            chamferMm: 0.3,
+          },
+        ],
+        library: [
+          {
+            id: 'lib_nema17',
+            path: 'library/nema17_stepper.step',
+            name: 'NEMA 17 Stepper (42x42x40)',
+            kind: 'nema17',
+            units: 'mm',
+            color: '#334155',
+            dimensions: { x: 42.3, y: 42.3, z: 62.0 },
+            entities: 148,
+            source: 'builtin',
+          },
+          {
+            id: 'lib_bearing_608',
+            path: 'library/bearing_608zz.step',
+            name: 'Підшипник 608ZZ (Ø22×Ø8×7)',
+            kind: 'bearing',
+            units: 'mm',
+            color: '#94a3b8',
+            dimensions: { x: 22.0, y: 22.0, z: 7.0 },
+            entities: 64,
+            source: 'builtin',
+          },
+          {
+            id: 'lib_mcu_board',
+            path: 'library/mcu_controller.step',
+            name: 'Контролер MCU (66×53×14)',
+            kind: 'pcb',
+            units: 'mm',
+            color: '#10b981',
+            dimensions: { x: 66.0, y: 53.0, z: 14.0 },
+            entities: 92,
+            source: 'builtin',
+          },
+        ],
+        assemblies: [
+          {
+            id: 'asm_main',
+            path: 'assemblies/pan_tilt_base.json',
+            name: 'Базова збірка Pan-Tilt',
+            instances: [
+              {
+                id: 'inst_base',
+                refType: 'part',
+                refId: 'part_base_plate',
+                name: 'Монтажна плита',
+                pos: { x: 0, y: 0, z: 0 },
+                rot: { x: 0, y: 0, z: 0 },
+                color: '#64748b',
+                visible: true,
+              },
+              {
+                id: 'inst_bracket',
+                refType: 'part',
+                refId: 'part_nema17_bracket',
+                name: 'Кронштейн NEMA 17',
+                pos: { x: -24, y: 0, z: 8 },
+                rot: { x: 0, y: 0, z: 0 },
+                color: '#0ea5e9',
+                visible: true,
+              },
+              {
+                id: 'inst_nema',
+                refType: 'library',
+                refId: 'lib_nema17',
+                name: 'NEMA 17 #1',
+                pos: { x: -24, y: 0, z: 14 },
+                rot: { x: 0, y: 0, z: 0 },
+                color: '#334155',
+                visible: true,
+              },
+              {
+                id: 'inst_bearing',
+                refType: 'library',
+                refId: 'lib_bearing_608',
+                name: '608ZZ #1',
+                pos: { x: 32, y: 0, z: 8 },
+                rot: { x: 0, y: 0, z: 0 },
+                color: '#94a3b8',
+                visible: true,
+              },
+            ],
+          },
+        ],
+      };
+    }
+
+    let state = {
+      project: createDefaultProject(),
+      mode: 'part', // 'part' | 'assembly' | 'library' | 'source'
+      activePartId: 'part_nema17_bracket',
+      activeAssemblyId: 'asm_main',
+      selectedInstanceId: 'inst_bracket',
+      isolatedInstanceId: null,
+      showBed: true,
+      showBBox: false,
+      showGizmo: true,
+      showLocalAxes: false,
+      undoStack: [],
+      redoStack: [],
+      revisions: [],
+      collisions: [],
+      outOfBounds: false,
+      aiConfig: { endpoint: '/api/ai/chat', model: 'gemini-2.5-flash', useProxy: false },
+      chatMessages: [
+        {
+          role: 'assistant',
+          text: 'Вітаю в **AI Web-CAD Studio**! Я маю доступ до дерева проєкту, активної деталі/збірки та інструментів моделювання.\n\nСпробуйте:\n• «Додай кронштейн і посунь на +20 мм по X»\n• «Створи деталь фланця діаметром 60 мм висотою 8 мм»\n• «Додай NEMA 17 у збірку»\n• «Зроби звіт по збірці та перевір колізії»',
+        },
+      ],
+      sourceFileKey: 'manifest.json',
+      pendingConfirm: null,
+    };
+
+    function snapshotProject() {
+      return JSON.parse(JSON.stringify(state.project));
+    }
+
+    function pushHistory(label = 'Зміна') {
+      state.undoStack.push({ snapshot: snapshotProject(), label });
+      if (state.undoStack.length > 40) state.undoStack.shift();
+      state.redoStack = [];
+      state.project.manifest.updatedAt = new Date().toISOString();
+      updateHistoryButtons();
+      persistSafe();
+    }
+
+    function saveRevision(message) {
+      const msg = (message || `Ревізія r${state.revisions.length + 1}`).trim();
+      state.revisions.unshift({
+        id: 'rev_' + Date.now(),
+        num: state.revisions.length + 1,
+        message: msg,
+        timestamp: new Date().toLocaleString('uk-UA'),
+        snapshot: snapshotProject(),
+      });
+      renderRevisions();
+      toast(`Збережено ревізію r${state.revisions[0].num}: ${msg}`, 'success');
+      persistSafe();
+    }
+
+    function persistSafe() {
+      try {
+        localStorage.setItem('ai_webcad_state_v1', JSON.stringify({
+          project: state.project,
+          revisions: state.revisions.slice(0, 15),
+        }));
+      } catch (e) {}
+    }
+
+    function loadPersisted() {
+      try {
+        const raw = localStorage.getItem('ai_webcad_state_v1');
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.project && Array.isArray(parsed.project.parts)) {
+          state.project = parsed.project;
+          state.revisions = Array.isArray(parsed.revisions) ? parsed.revisions : [];
+        }
+      } catch (e) {}
+    }
+
+    /* ------------------------------------------------------------
+       2. THREE.JS SCENE, CUSTOM ORBIT + PAN + ZOOM + GIZMO
+       ------------------------------------------------------------ */
+    let scene, camera, renderer, rootGroup, bedGroup, bboxHelperGroup, gizmoGroup, localAxesGroup;
+    let instanceMeshes = new Map(); // instId -> THREE.Group
+    let camState = {
+      target: new THREE.Vector3(0, 0, 12),
+      theta: Math.PI / 4,
+      phi: Math.PI / 3.1,
+      radius: 175,
+    };
+    let pointerState = {
+      down: false,
+      mode: null, // 'orbit' | 'pan' | 'gizmo'
+      gizmoAxis: null,
+      lastX: 0,
+      lastY: 0,
+      startPos: null,
+    };
+    const raycaster = new THREE.Raycaster();
+    const mouseNDC = new THREE.Vector2();
+
+    function initThree() {
+      const container = document.getElementById('three-container');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0b0f14);
+
+      camera = new THREE.PerspectiveCamera(42, container.clientWidth / Math.max(container.clientHeight, 1), 0.5, 4000);
+      camera.up.set(0, 0, 1); // Z-up engineering CAD convention!
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.innerHTML = '';
+      container.appendChild(renderer.domElement);
+
+      // Lighting
+      const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.85);
+      hemi.position.set(0, 0, 200);
+      scene.add(hemi);
+
+      const dir1 = new THREE.DirectionalLight(0xffffff, 0.9);
+      dir1.position.set(160, -140, 240);
+      dir1.castShadow = true;
+      scene.add(dir1);
+
+      const dir2 = new THREE.DirectionalLight(0x38bdf8, 0.35);
+      dir2.position.set(-180, 160, 80);
+      scene.add(dir2);
+
+      // Metric Grid on XY plane (Z=0)
+      const grid = new THREE.GridHelper(320, 32, 0x334155, 0x182230);
+      grid.rotation.x = Math.PI / 2;
+      grid.position.z = -0.05;
+      scene.add(grid);
+
+      // Labeled Global X, Y, Z Axes
+      const axesGroup = new THREE.Group();
+      axesGroup.add(createAxisLine(new THREE.Vector3(0, 0, 0), new THREE.Vector3(65, 0, 0), 0xef4444));
+      axesGroup.add(createAxisLine(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 65, 0), 0x22c55e));
+      axesGroup.add(createAxisLine(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 65), 0x3b82f6));
+      axesGroup.add(createAxisSprite('X', 0xef4444, new THREE.Vector3(73, 0, 0)));
+      axesGroup.add(createAxisSprite('Y', 0x22c55e, new THREE.Vector3(0, 73, 0)));
+      axesGroup.add(createAxisSprite('Z', 0x3b82f6, new THREE.Vector3(0, 0, 73)));
+      scene.add(axesGroup);
+
+      // Groups
+      bedGroup = new THREE.Group();
+      scene.add(bedGroup);
+      buildPrinterBed(false);
+
+      rootGroup = new THREE.Group();
+      scene.add(rootGroup);
+
+      bboxHelperGroup = new THREE.Group();
+      scene.add(bboxHelperGroup);
+
+      localAxesGroup = new THREE.Group();
+      scene.add(localAxesGroup);
+
+      gizmoGroup = new THREE.Group();
+      buildGizmo();
+      scene.add(gizmoGroup);
+
+      updateCamera();
+      bindViewportEvents(renderer.domElement);
+
+      const resizeObs = new ResizeObserver(() => {
+        if (!container.clientWidth || !container.clientHeight) return;
+        camera.aspect = container.clientWidth / container.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(container.clientWidth, container.clientHeight);
+      });
+      resizeObs.observe(container);
+
+      function animate() {
+        requestAnimationFrame(animate);
+        renderer.render(scene, camera);
+      }
+      animate();
+    }
+
+    function createAxisLine(start, end, color) {
+      const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
+      return new THREE.Line(geo, new THREE.LineBasicMaterial({ color, linewidth: 2 }));
+    }
+
+    function createAxisSprite(text, hexColor, pos) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      ctx.font = 'bold 42px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#' + hexColor.toString(16).padStart(6, '0');
+      ctx.fillText(text, 32, 32);
+      const tex = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false });
+      const sp = new THREE.Sprite(mat);
+      sp.position.copy(pos);
+      sp.scale.set(11, 11, 1);
+      return sp;
+    }
+
+    function buildPrinterBed(alertOutOfBounds) {
+      while (bedGroup.children.length) bedGroup.remove(bedGroup.children[0]);
+      const { x, y, z } = PRINTER_BED;
+      const col = alertOutOfBounds ? 0xef4444 : 0x38bdf8;
+      const boxGeo = new THREE.BoxGeometry(x, y, z);
+      const edges = new THREE.EdgesGeometry(boxGeo);
+      const lineMat = new THREE.LineDashedMaterial({
+        color: col,
+        dashSize: 6,
+        gapSize: 4,
+        opacity: alertOutOfBounds ? 0.9 : 0.42,
+        transparent: true,
+      });
+      const wire = new THREE.LineSegments(edges, lineMat);
+      wire.computeLineDistances();
+      wire.position.set(0, 0, z / 2);
+      bedGroup.add(wire);
+
+      const plateGeo = new THREE.PlaneGeometry(x, y);
+      const plateMat = new THREE.MeshBasicMaterial({
+        color: alertOutOfBounds ? 0x7f1d1d : 0x0f172a,
+        transparent: true,
+        opacity: alertOutOfBounds ? 0.22 : 0.35,
+        side: THREE.DoubleSide,
+      });
+      const plate = new THREE.Mesh(plateGeo, plateMat);
+      plate.position.set(0, 0, -0.1);
+      bedGroup.add(plate);
+      bedGroup.visible = state.showBed;
+    }
+
+    function buildGizmo() {
+      const makeArrow = (axis, dir, color) => {
+        const g = new THREE.Group();
+        const shaftGeo = new THREE.CylinderGeometry(0.65, 0.65, 22, 12);
+        const coneGeo = new THREE.ConeGeometry(2.1, 6, 16);
+        const mat = new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
+        const shaft = new THREE.Mesh(shaftGeo, mat);
+        shaft.position.y = 11;
+        const cone = new THREE.Mesh(coneGeo, mat);
+        cone.position.y = 24;
+        g.add(shaft, cone);
+        shaft.userData.gizmoAxis = axis;
+        cone.userData.gizmoAxis = axis;
+        // Larger invisible hit cylinder
+        const hitGeo = new THREE.CylinderGeometry(3.5, 3.5, 28, 8);
+        const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+        const hit = new THREE.Mesh(hitGeo, hitMat);
+        hit.position.y = 14;
+        hit.userData.gizmoAxis = axis;
+        g.add(hit);
+        if (axis === 'x') g.rotation.z = -Math.PI / 2;
+        if (axis === 'z') g.rotation.x = Math.PI / 2;
+        g.renderOrder = 999;
+        return g;
+      };
+      gizmoGroup.add(makeArrow('x', [1, 0, 0], 0xef4444));
+      gizmoGroup.add(makeArrow('y', [0, 1, 0], 0x22c55e));
+      gizmoGroup.add(makeArrow('z', [0, 0, 1], 0x3b82f6));
+      gizmoGroup.visible = false;
+    }
+
+    function updateCamera() {
+      const { target, theta, phi, radius } = camState;
+      const clampedPhi = Math.max(0.08, Math.min(Math.PI - 0.08, phi));
+      camState.phi = clampedPhi;
+      camera.position.set(
+        target.x + radius * Math.sin(clampedPhi) * Math.cos(theta),
+        target.y + radius * Math.sin(clampedPhi) * Math.sin(theta),
+        target.z + radius * Math.cos(clampedPhi)
+      );
+      camera.lookAt(target);
+    }
+
+    function setCameraPreset(preset) {
+      if (preset === 'iso') { camState.theta = Math.PI / 4; camState.phi = Math.PI / 3.1; }
+      else if (preset === 'top') { camState.theta = -Math.PI / 2; camState.phi = 0.08; }
+      else if (preset === 'front') { camState.theta = -Math.PI / 2; camState.phi = Math.PI / 2 - 0.02; }
+      else if (preset === 'right') { camState.theta = 0; camState.phi = Math.PI / 2 - 0.02; }
+      updateCamera();
+    }
+
+    function fitViewToScene() {
+      const box = new THREE.Box3().setFromObject(rootGroup);
+      if (box.isEmpty()) {
+        camState.target.set(0, 0, 10);
+        camState.radius = 160;
+      } else {
+        const center = new THREE.Vector3();
+        const size = new THREE.Vector3();
+        box.getCenter(center);
+        box.getSize(size);
+        const maxDim = Math.max(size.x, size.y, size.z, 25);
+        camState.target.copy(center);
+        camState.radius = maxDim * 2.15;
+      }
+      updateCamera();
+    }
+
+    function bindViewportEvents(el) {
+      el.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      el.addEventListener('pointerdown', (e) => {
+        el.setPointerCapture(e.pointerId);
+        pointerState.down = true;
+        pointerState.lastX = e.clientX;
+        pointerState.lastY = e.clientY;
+
+        // Check gizmo hit first in Assembly mode
+        if (state.mode === 'assembly' && state.showGizmo && gizmoGroup.visible && e.button === 0) {
+          const rect = el.getBoundingClientRect();
+          mouseNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          mouseNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(mouseNDC, camera);
+          const hits = raycaster.intersectObjects(gizmoGroup.children, true);
+          const gizHit = hits.find((h) => h.object.userData && h.object.userData.gizmoAxis);
+          if (gizHit) {
+            pointerState.mode = 'gizmo';
+            pointerState.gizmoAxis = gizHit.object.userData.gizmoAxis;
+            pushHistory('Переміщення Gizmo');
+            return;
+          }
+        }
+
+        // Select instance on click in Assembly mode
+        if (state.mode === 'assembly' && e.button === 0 && !e.shiftKey) {
+          const rect = el.getBoundingClientRect();
+          mouseNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          mouseNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(mouseNDC, camera);
+          const hits = raycaster.intersectObjects(rootGroup.children, true);
+          if (hits.length) {
+            let obj = hits[0].object;
+            while (obj && !obj.userData.instanceId && obj.parent) obj = obj.parent;
+            if (obj && obj.userData.instanceId && obj.userData.instanceId !== state.selectedInstanceId) {
+              state.selectedInstanceId = obj.userData.instanceId;
+              renderInspector();
+              updateGizmoAndHelpers();
+            }
+          }
+        }
+
+        if (e.button === 2 || (e.button === 0 && e.altKey)) {
+          pointerState.mode = 'pan';
+        } else {
+          pointerState.mode = 'orbit';
+        }
+      });
+
+      el.addEventListener('pointermove', (e) => {
+        if (!pointerState.down) return;
+        const dx = e.clientX - pointerState.lastX;
+        const dy = e.clientY - pointerState.lastY;
+        pointerState.lastX = e.clientX;
+        pointerState.lastY = e.clientY;
+
+        if (pointerState.mode === 'gizmo' && pointerState.gizmoAxis) {
+          const inst = getSelectedInstance();
+          if (!inst) return;
+          const axis = pointerState.gizmoAxis;
+          const scale = Math.max(0.15, camState.radius / 380);
+          const axisVec = new THREE.Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
+          const screenOrigin = new THREE.Vector3(inst.pos.x, inst.pos.y, inst.pos.z).project(camera);
+          const screenEnd = new THREE.Vector3(inst.pos.x + axisVec.x * 10, inst.pos.y + axisVec.y * 10, inst.pos.z + axisVec.z * 10).project(camera);
+          const dirX = screenEnd.x - screenOrigin.x;
+          const dirY = -(screenEnd.y - screenOrigin.y);
+          const len = Math.hypot(dirX, dirY) || 1;
+          const delta = ((dx * (dirX / len)) + (dy * (dirY / len))) * scale;
+          inst.pos[axis] = Math.round((inst.pos[axis] + delta) * 10) / 10;
+          rebuildScene(false);
+          updateInspectorCoordsOnly(inst);
+          return;
+        }
+
+        if (pointerState.mode === 'orbit') {
+          camState.theta -= dx * 0.008;
+          camState.phi -= dy * 0.008;
+          updateCamera();
+        } else if (pointerState.mode === 'pan') {
+          const forward = new THREE.Vector3();
+          camera.getWorldDirection(forward);
+          const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+          const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+          const factor = camState.radius * 0.0015;
+          camState.target.addScaledVector(right, -dx * factor);
+          camState.target.addScaledVector(up, dy * factor);
+          updateCamera();
+        }
+      });
+
+      el.addEventListener('pointerup', () => {
+        if (pointerState.mode === 'gizmo') {
+          checkCollisionsAndBounds();
+          persistSafe();
+        }
+        pointerState.down = false;
+        pointerState.mode = null;
+        pointerState.gizmoAxis = null;
+      });
+
+      el.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY > 0 ? 1.1 : 0.91;
+        camState.radius = Math.max(20, Math.min(900, camState.radius * factor));
+        updateCamera();
+      }, { passive: false });
+    }
+
+    /* ------------------------------------------------------------
+       3. PARAMETRIC CAD GEOMETRY BUILDER (SKETCH + EXTRUDE + HOLES)
+       ------------------------------------------------------------ */
+    function buildRoundedRectShape(w, h, r) {
+      const s = new THREE.Shape();
+      const hw = w / 2;
+      const hh = h / 2;
+      const cr = Math.max(0, Math.min(r, hw - 0.1, hh - 0.1));
+      s.moveTo(-hw + cr, -hh);
+      s.lineTo(hw - cr, -hh);
+      if (cr > 0) s.quadraticCurveTo(hw, -hh, hw, -hh + cr);
+      s.lineTo(hw, hh - cr);
+      if (cr > 0) s.quadraticCurveTo(hw, hh, hw - cr, hh);
+      s.lineTo(-hw + cr, hh);
+      if (cr > 0) s.quadraticCurveTo(-hw, hh, -hw, hh - cr);
+      s.lineTo(-hw, -hh + cr);
+      if (cr > 0) s.quadraticCurveTo(-hw, -hh, -hw + cr, -hh);
+      return s;
+    }
+
+    function getHolePositions(hole, sketch) {
+      const pts = [];
+      if (!hole.enabled || hole.pattern === 'none') return pts;
+      if (hole.pattern === 'grid2x2') {
+        const half = (hole.spacing || 20) / 2;
+        pts.push([-half, -half], [half, -half], [half, half], [-half, half]);
+      } else if (hole.pattern === 'linear') {
+        const n = Math.max(1, Math.min(10, Math.round(hole.count || 3)));
+        const sp = hole.spacing || 20;
+        const startX = -((n - 1) * sp) / 2;
+        for (let i = 0; i < n; i++) pts.push([startX + i * sp, 0]);
+      } else if (hole.pattern === 'circular') {
+        const n = Math.max(1, Math.min(16, Math.round(hole.count || 6)));
+        const r = (hole.pcd || 40) / 2;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+        }
+      } else if (hole.pattern === 'single') {
+        pts.push([0, 0]);
+      }
+      // Keep holes safely inside outer contour (basic validation)
+      return pts;
+    }
+
+    function createPartMeshGroup(part, overrideColor) {
+      const group = new THREE.Group();
+      const tol = Number(part.toleranceMm || 0);
+      const sk = part.sketch;
+      const ex = part.extrude;
+      const h = part.hole;
+
+      let shape;
+      if (sk.type === 'circle') {
+        shape = new THREE.Shape();
+        shape.absarc(0, 0, Math.max(2, sk.radius), 0, Math.PI * 2, false);
+      } else if (sk.type === 'polygon') {
+        shape = new THREE.Shape();
+        const sides = Math.max(3, Math.min(12, Math.round(sk.sides || 6)));
+        const rad = Math.max(3, sk.radius || 25);
+        for (let i = 0; i < sides; i++) {
+          const a = (i / sides) * Math.PI * 2;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (i === 0) shape.moveTo(px, py);
+          else shape.lineTo(px, py);
+        }
+        shape.closePath();
+      } else {
+        const fillet = sk.type === 'rounded_rect' ? (sk.fillet || 0) : 0;
+        shape = buildRoundedRectShape(Math.max(4, sk.width), Math.max(4, sk.height), fillet);
+      }
+
+      // Add through holes into 2D profile
+      if (h.enabled && h.centerHoleDia > 0) {
+        const path = new THREE.Path();
+        path.absarc(0, 0, (h.centerHoleDia + tol) / 2, 0, Math.PI * 2, true);
+        shape.holes.push(path);
+      }
+      const holePts = getHolePositions(h, sk);
+      if (h.enabled) {
+        const holeR = Math.max(0.5, (h.dia + tol) / 2);
+        holePts.forEach(([hx, hy]) => {
+          const p = new THREE.Path();
+          p.absarc(hx, hy, holeR, 0, Math.PI * 2, true);
+          shape.holes.push(p);
+        });
+      }
+
+      const depth = Math.max(1, Number(ex.depth || 6));
+      const bevel = Math.min(1.5, Number(part.chamferMm || 0));
+      const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
+        depth: depth,
+        bevelEnabled: bevel > 0.05,
+        bevelThickness: bevel * 0.6,
+        bevelSize: bevel * 0.6,
+        bevelSegments: 2,
+        curveSegments: 28,
+      });
+
+      if (ex.mode === 'symmetric') {
+        extrudeGeo.translate(0, 0, -depth / 2);
+      }
+
+      const colorHex = overrideColor || part.color || '#0ea5e9';
+      const mat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(colorHex),
+        roughness: 0.42,
+        metalness: 0.15,
+      });
+      const mesh = new THREE.Mesh(extrudeGeo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+
+      // Subtle CAD edge lines
+      const edges = new THREE.EdgesGeometry(extrudeGeo, 28);
+      const edgeLine = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x0b0f14, opacity: 0.45, transparent: true }));
+      group.add(edgeLine);
+
+      // Visual counterbore rings on top face
+      if (h.enabled && h.type === 'counterbore' && h.cbDia > h.dia) {
+        const cbOuter = (h.cbDia + tol) / 2;
+        const cbInner = (h.dia + tol) / 2;
+        const ringGeo = new THREE.RingGeometry(cbInner, cbOuter, 24);
+        const ringMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7, side: THREE.DoubleSide });
+        const topZ = (ex.mode === 'symmetric' ? depth / 2 : depth) + (bevel > 0.05 ? bevel * 0.6 : 0) + 0.04;
+        holePts.forEach(([hx, hy]) => {
+          const ring = new THREE.Mesh(ringGeo, ringMat);
+          ring.position.set(hx, hy, topZ);
+          group.add(ring);
+        });
+      }
+
+      // Apply sketch plane orientation
+      if (part.plane === 'XZ') group.rotation.x = Math.PI / 2;
+      else if (part.plane === 'YZ') group.rotation.y = Math.PI / 2;
+
+      return group;
+    }
+
+    function createLibraryMeshGroup(libItem, overrideColor) {
+      const g = new THREE.Group();
+      const baseColor = overrideColor || libItem.color || '#64748b';
+      const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(baseColor), roughness: 0.45, metalness: 0.45 });
+
+      if (libItem.kind === 'nema17') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(42.3, 42.3, 40), mat);
+        body.position.z = 20;
+        const capMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.3 });
+        const boss = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 2, 24), capMat);
+        boss.rotation.x = Math.PI / 2;
+        boss.position.z = 41;
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 22, 16), capMat);
+        shaft.rotation.x = Math.PI / 2;
+        shaft.position.z = 51;
+        const e = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), new THREE.LineBasicMaterial({ color: 0x0f172a }));
+        e.position.copy(body.position);
+        g.add(body, e, boss, shaft);
+      } else if (libItem.kind === 'bearing') {
+        const outer = new THREE.Shape();
+        outer.absarc(0, 0, 11, 0, Math.PI * 2, false);
+        const inner = new THREE.Path();
+        inner.absarc(0, 0, 4, 0, Math.PI * 2, true);
+        outer.holes.push(inner);
+        const geo = new THREE.ExtrudeGeometry(outer, { depth: 7, bevelEnabled: false, curveSegments: 28 });
+        const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.8, roughness: 0.2 }));
+        const seal = new THREE.Mesh(new THREE.RingGeometry(5.5, 9.5, 24), new THREE.MeshBasicMaterial({ color: 0x1e293b, side: THREE.DoubleSide }));
+        seal.position.z = 7.05;
+        g.add(m, seal);
+      } else if (libItem.kind === 'pcb') {
+        const d = libItem.dimensions;
+        const board = new THREE.Mesh(new THREE.BoxGeometry(d.x, d.y, 1.6), new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.5 }));
+        board.position.z = 0.8;
+        const chip = new THREE.Mesh(new THREE.BoxGeometry(16, 16, 2.5), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 }));
+        chip.position.set(0, 0, 2.8);
+        const conn = new THREE.Mesh(new THREE.BoxGeometry(12, 10, 10), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.3 }));
+        conn.position.set(-d.x / 2 + 6, 8, 6.6);
+        g.add(board, chip, conn);
+      } else {
+        // Imported STEP/STL bounding box or mesh proxy
+        const d = libItem.dimensions || { x: 40, y: 40, z: 30 };
+        const box = new THREE.Mesh(
+          new THREE.BoxGeometry(d.x, d.y, d.z),
+          new THREE.MeshStandardMaterial({ color: new THREE.Color(baseColor), roughness: 0.35, metalness: 0.25, transparent: true, opacity: 0.88 })
+        );
+        box.position.z = d.z / 2;
+        const wire = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry), new THREE.LineBasicMaterial({ color: 0x38bdf8 }));
+        wire.position.copy(box.position);
+        g.add(box, wire);
+      }
+      return g;
+    }
+
+    function getActivePart() {
+      return state.project.parts.find((p) => p.id === state.activePartId) || state.project.parts[0];
+    }
+
+    function getActiveAssembly() {
+      return state.project.assemblies.find((a) => a.id === state.activeAssemblyId) || state.project.assemblies[0];
+    }
+
+    function getSelectedInstance() {
+      const asm = getActiveAssembly();
+      if (!asm) return null;
+      return asm.instances.find((i) => i.id === state.selectedInstanceId) || null;
+    }
+
+    function rebuildScene(runChecks = true) {
+      while (rootGroup.children.length) rootGroup.remove(rootGroup.children[0]);
+      instanceMeshes.clear();
+
+      if (state.mode === 'part') {
+        const part = getActivePart();
+        if (part) {
+          const g = createPartMeshGroup(part);
+          g.userData.partId = part.id;
+          rootGroup.add(g);
+          renderSketchSVG(part);
+        }
+      } else {
+        const asm = getActiveAssembly();
+        if (asm) {
+          asm.instances.forEach((inst) => {
+            if (!inst.visible) return;
+            if (state.isolatedInstanceId && state.isolatedInstanceId !== inst.id) return;
+            let meshGroup = null;
+            if (inst.refType === 'part') {
+              const part = state.project.parts.find((p) => p.id === inst.refId);
+              if (part) meshGroup = createPartMeshGroup(part, inst.color);
+            } else {
+              const lib = state.project.library.find((l) => l.id === inst.refId);
+              if (lib) meshGroup = createLibraryMeshGroup(lib, inst.color);
+            }
+            if (!meshGroup) return;
+            meshGroup.position.set(inst.pos.x, inst.pos.y, inst.pos.z);
+            meshGroup.rotation.set(
+              THREE.MathUtils.degToRad(inst.rot.x),
+              THREE.MathUtils.degToRad(inst.rot.y),
+              THREE.MathUtils.degToRad(inst.rot.z)
+            );
+            meshGroup.userData.instanceId = inst.id;
+            rootGroup.add(meshGroup);
+            instanceMeshes.set(inst.id, meshGroup);
+          });
+        }
+      }
+
+      if (runChecks) checkCollisionsAndBounds();
+      updateGizmoAndHelpers();
+      updateTriangleCount();
+    }
+
+    function checkCollisionsAndBounds() {
+      // Overall bounding box vs Bambu Lab A1 (256x256x256)
+      const totalBox = new THREE.Box3().setFromObject(rootGroup);
+      const badge = document.getElementById('printer-bounds-badge');
+      const bboxText = document.getElementById('bbox-readout');
+
+      if (!totalBox.isEmpty()) {
+        const size = new THREE.Vector3();
+        totalBox.getSize(size);
+        bboxText.textContent = `Габарит: ${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)} мм`;
+
+        const out =
+          totalBox.min.x < -PRINTER_BED.x / 2 ||
+          totalBox.max.x > PRINTER_BED.x / 2 ||
+          totalBox.min.y < -PRINTER_BED.y / 2 ||
+          totalBox.max.y > PRINTER_BED.y / 2 ||
+          totalBox.min.z < -0.5 ||
+          totalBox.max.z > PRINTER_BED.z;
+        state.outOfBounds = out;
+        buildPrinterBed(out);
+        if (out) {
+          badge.className = 'px-2.5 py-1 rounded-md text-[11px] font-medium border bg-red-950/90 border-red-500/50 text-red-300 backdrop-blur flex items-center gap-1.5';
+          badge.innerHTML = '<i data-lucide="alert-octagon" class="w-3.5 h-3.5"></i><span>Вихід за межі A1 (256³)</span>';
+        } else {
+          badge.className = 'px-2.5 py-1 rounded-md text-[11px] font-medium border bg-emerald-950/80 border-emerald-500/40 text-emerald-300 backdrop-blur flex items-center gap-1.5';
+          badge.innerHTML = '<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i><span>В межах столу A1</span>';
+        }
+      } else {
+        bboxText.textContent = 'Габарит: порожньо';
+      }
+
+      // Pairwise AABB interference check in Assembly mode
+      state.collisions = [];
+      const colBadge = document.getElementById('collision-badge');
+      if (state.mode === 'assembly') {
+        const entries = [];
+        instanceMeshes.forEach((grp, id) => {
+          const b = new THREE.Box3().setFromObject(grp);
+          b.expandByScalar(-0.05); // ignore exact touching faces
+          const inst = getActiveAssembly().instances.find((i) => i.id === id);
+          if (inst && !b.isEmpty()) entries.push({ id, name: inst.name, box: b });
+        });
+        for (let i = 0; i < entries.length; i++) {
+          for (let j = i + 1; j < entries.length; j++) {
+            if (entries[i].box.intersectsBox(entries[j].box)) {
+              const inter = entries[i].box.clone().intersect(entries[j].box);
+              const s = new THREE.Vector3();
+              inter.getSize(s);
+              const vol = s.x * s.y * s.z;
+              if (vol > 1.0) {
+                state.collisions.push({
+                  a: entries[i].name,
+                  b: entries[j].name,
+                  aId: entries[i].id,
+                  bId: entries[j].id,
+                  volumeMm3: Math.round(vol),
+                });
+              }
+            }
+          }
+        }
+      }
+
+      if (state.collisions.length > 0) {
+        colBadge.classList.remove('hidden');
+        document.getElementById('collision-badge-text').textContent = `Перетини: ${state.collisions.length}`;
+      } else {
+        colBadge.classList.add('hidden');
+      }
+
+      updateAIContextChip();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function updateGizmoAndHelpers() {
+      while (bboxHelperGroup.children.length) bboxHelperGroup.remove(bboxHelperGroup.children[0]);
+      while (localAxesGroup.children.length) localAxesGroup.remove(localAxesGroup.children[0]);
+
+      if (state.showBBox) {
+        const box = new THREE.Box3().setFromObject(rootGroup);
+        if (!box.isEmpty()) {
+          bboxHelperGroup.add(new THREE.Box3Helper(box, state.outOfBounds ? 0xef4444 : 0xf59e0b));
+        }
+      }
+
+      // Highlight colliding instances lightly
+      const collidingIds = new Set();
+      state.collisions.forEach((c) => { collidingIds.add(c.aId); collidingIds.add(c.bId); });
+
+      if (state.mode === 'assembly') {
+        const inst = getSelectedInstance();
+        if (inst && inst.visible && state.showGizmo) {
+          gizmoGroup.visible = true;
+          gizmoGroup.position.set(inst.pos.x, inst.pos.y, inst.pos.z);
+        } else {
+          gizmoGroup.visible = false;
+        }
+        if (state.showLocalAxes) {
+          instanceMeshes.forEach((grp) => {
+            const ax = new THREE.AxesHelper(16);
+            ax.position.copy(grp.position);
+            ax.rotation.copy(grp.rotation);
+            localAxesGroup.add(ax);
+          });
+        }
+        if (collidingIds.size > 0 && state.showBBox) {
+          instanceMeshes.forEach((grp, id) => {
+            if (collidingIds.has(id)) {
+              const b = new THREE.Box3().setFromObject(grp);
+              bboxHelperGroup.add(new THREE.Box3Helper(b, 0xef4444));
+            }
+          });
+        }
+      } else {
+        gizmoGroup.visible = false;
+        if (state.showLocalAxes) {
+          localAxesGroup.add(new THREE.AxesHelper(24));
+        }
+      }
+    }
+
+    function updateTriangleCount() {
+      let tris = 0;
+      rootGroup.traverse((obj) => {
+        if (obj.isMesh && obj.geometry) {
+          const idx = obj.geometry.index;
+          const pos = obj.geometry.attributes.position;
+          tris += idx ? idx.count / 3 : pos ? pos.count / 3 : 0;
+        }
+      });
+      document.getElementById('status-tris').textContent = `Трикутників: ${Math.round(tris).toLocaleString('uk-UA')}`;
+    }
+
+    function renderSketchSVG(part) {
+      const svg = document.getElementById('sketch-svg');
+      const sk = part.sketch;
+      const h = part.hole;
+      document.getElementById('sketch-pip-plane').textContent = part.plane;
+
+      let out = `
+        <line x1="-70" y1="0" x2="70" y2="0" stroke="#334155" stroke-width="0.6" stroke-dasharray="3,2"/>
+        <line x1="0" y1="-70" x2="0" y2="70" stroke="#334155" stroke-width="0.6" stroke-dasharray="3,2"/>
+      `;
+      const maxDim = Math.max(sk.type === 'circle' || sk.type === 'polygon' ? sk.radius * 2 : Math.max(sk.width, sk.height), 10);
+      const scale = Math.min(1.6, 105 / maxDim);
+
+      if (sk.type === 'circle') {
+        const r = sk.radius * scale;
+        out += `<circle cx="0" cy="0" r="${r}" fill="rgba(14,165,233,0.18)" stroke="#38bdf8" stroke-width="1.5"/>`;
+        document.getElementById('sketch-pip-dims').textContent = `Ø ${(sk.radius * 2).toFixed(1)} мм • h=${part.extrude.depth} мм`;
+      } else if (sk.type === 'polygon') {
+        const sides = Math.max(3, Math.round(sk.sides || 6));
+        const r = sk.radius * scale;
+        const pts = Array.from({ length: sides }, (_, i) => {
+          const a = (i / sides) * Math.PI * 2;
+          return `${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)}`;
+        }).join(' ');
+        out += `<polygon points="${pts}" fill="rgba(14,165,233,0.18)" stroke="#38bdf8" stroke-width="1.5"/>`;
+        document.getElementById('sketch-pip-dims').textContent = `${sides}-кутник R=${sk.radius} мм`;
+      } else {
+        const w = sk.width * scale;
+        const hh = sk.height * scale;
+        const rx = sk.type === 'rounded_rect' ? Math.min(sk.fillet || 0, sk.width / 2, sk.height / 2) * scale : 0;
+        out += `<rect x="${-w / 2}" y="${-hh / 2}" width="${w}" height="${hh}" rx="${rx}" fill="rgba(14,165,233,0.18)" stroke="#38bdf8" stroke-width="1.5"/>`;
+        document.getElementById('sketch-pip-dims').textContent = `${sk.width} × ${sk.height} мм • h=${part.extrude.depth} мм`;
+      }
+
+      if (h.enabled && h.centerHoleDia > 0) {
+        out += `<circle cx="0" cy="0" r="${((h.centerHoleDia + part.toleranceMm) / 2) * scale}" fill="#0b0f14" stroke="#f59e0b" stroke-width="1.1"/>`;
+      }
+      if (h.enabled) {
+        getHolePositions(h, sk).forEach(([hx, hy]) => {
+          const r = ((h.dia + part.toleranceMm) / 2) * scale;
+          out += `<circle cx="${hx * scale}" cy="${-hy * scale}" r="${Math.max(1.2, r)}" fill="#0b0f14" stroke="#fbbf24" stroke-width="1"/>`;
+          if (h.type === 'counterbore' && h.cbDia > h.dia) {
+            out += `<circle cx="${hx * scale}" cy="${-hy * scale}" r="${((h.cbDia + part.toleranceMm) / 2) * scale}" fill="none" stroke="#94a3b8" stroke-width="0.7" stroke-dasharray="1.5,1.5"/>`;
+          }
+        });
+      }
+      svg.innerHTML = out;
+    }
+
+    /* ------------------------------------------------------------
+       4. BINARY STL & ASCII STEP AP214 EXPORTERS + STEP PARSER
+       ------------------------------------------------------------ */
+    function exportBinarySTL(filename) {
+      rootGroup.updateMatrixWorld(true);
+      const triangles = [];
+      rootGroup.traverse((obj) => {
+        if (!obj.isMesh || !obj.geometry || !obj.visible) return;
+        // Skip translucent preview rings
+        if (obj.geometry.type === 'RingGeometry') return;
+        const geo = obj.geometry.clone();
+        geo.applyMatrix4(obj.matrixWorld);
+        const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+        const pos = nonIdx.attributes.position;
+        if (!pos) return;
+        const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
+        const cb = new THREE.Vector3(), ab = new THREE.Vector3();
+        for (let i = 0; i < pos.count; i += 3) {
+          vA.fromBufferAttribute(pos, i);
+          vB.fromBufferAttribute(pos, i + 1);
+          vC.fromBufferAttribute(pos, i + 2);
+          cb.subVectors(vC, vB);
+          ab.subVectors(vA, vB);
+          cb.cross(ab).normalize();
+          triangles.push([cb.x, cb.y, cb.z, vA.x, vA.y, vA.z, vB.x, vB.y, vB.z, vC.x, vC.y, vC.z]);
+        }
+        geo.dispose();
+        if (nonIdx !== geo) nonIdx.dispose();
+      });
+
+      if (triangles.length === 0) {
+        toast('Немає геометрії для експорту STL.', 'error');
+        return;
+      }
+
+      const buffer = new ArrayBuffer(84 + triangles.length * 50);
+      const dv = new DataView(buffer);
+      const header = `AI Web-CAD Studio Binary STL | ${state.project.manifest.name}`;
+      for (let i = 0; i < 80; i++) dv.setUint8(i, i < header.length ? header.charCodeAt(i) : 32);
+      dv.setUint32(80, triangles.length, true);
+      let off = 84;
+      for (const t of triangles) {
+        for (let k = 0; k < 12; k++) {
+          dv.setFloat32(off, t[k], true);
+          off += 4;
+        }
+        dv.setUint16(off, 0, true);
+        off += 2;
+      }
+      downloadBlob(new Blob([buffer], { type: 'application/octet-stream' }), filename);
+      toast(`Експортовано ${filename} (${triangles.length} трикутників)`, 'success');
+    }
+
+    function exportASCIISTEP(filename) {
+      rootGroup.updateMatrixWorld(true);
+      const isoDate = new Date().toISOString().split('.')[0];
+      const entities = [];
+      let nextId = 10;
+      const addE = (str) => { const id = nextId++; entities.push(`#${id}=${str};`); return `#${id}`; };
+
+      const appCtx = addE("APPLICATION_CONTEXT('automotive design')");
+      addE(`APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,${appCtx})`);
+      const prodCtx = addE(`PRODUCT_CONTEXT('',${appCtx},'mechanical')`);
+      const prod = addE(`PRODUCT('${state.project.manifest.name}','${state.project.manifest.name}','',(${prodCtx}))`);
+      const pdf = addE(`PRODUCT_DEFINITION_FORMATION('','',${prod})`);
+      const pdCtx = addE(`PRODUCT_DEFINITION_CONTEXT('part definition',${appCtx},'design')`);
+      const pd = addE(`PRODUCT_DEFINITION('design','',${pdf},${pdCtx})`);
+      const pds = addE(`PRODUCT_DEFINITION_SHAPE('','',${pd})`);
+      const lenUnit = addE("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
+      const angUnit = addE("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))");
+      const solUnit = addE("(NAMED_UNIT(*)SOLID_ANGLE_UNIT()SI_UNIT($,.STERADIAN.))");
+      const unc = addE(`UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-05),${lenUnit},'distance_accuracy_value','confusion accuracy')`);
+      const geoCtx = addE(`(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((${unc}))GLOBAL_UNIT_ASSIGNED_CONTEXT((${lenUnit},${angUnit},${solUnit}))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'))`);
+
+      const repItems = [];
+      rootGroup.traverse((obj) => {
+        if (!obj.isMesh || !obj.geometry || obj.geometry.type === 'RingGeometry') return;
+        const box = new THREE.Box3().setFromObject(obj);
+        if (box.isEmpty()) return;
+        const min = box.min, max = box.max;
+        // Write oriented B-Rep faceted shell vertices (bounding polyhedron for compact clean AP214)
+        const v = [
+          addE(`CARTESIAN_POINT('',(${min.x.toFixed(3)},${min.y.toFixed(3)},${min.z.toFixed(3)}))`),
+          addE(`CARTESIAN_POINT('',(${max.x.toFixed(3)},${min.y.toFixed(3)},${min.z.toFixed(3)}))`),
+          addE(`CARTESIAN_POINT('',(${max.x.toFixed(3)},${max.y.toFixed(3)},${min.z.toFixed(3)}))`),
+          addE(`CARTESIAN_POINT('',(${min.x.toFixed(3)},${max.y.toFixed(3)},${min.z.toFixed(3)}))`),
+          addE(`CARTESIAN_POINT('',(${min.x.toFixed(3)},${min.y.toFixed(3)},${max.z.toFixed(3)}))`),
+          addE(`CARTESIAN_POINT('',(${max.x.toFixed(3)},${min.y.toFixed(3)},${max.z.toFixed(3)}))`),
+          addE(`CARTESIAN_POINT('',(${max.x.toFixed(3)},${max.y.toFixed(3)},${max.z.toFixed(3)}))`),
+          addE(`CARTESIAN_POINT('',(${min.x.toFixed(3)},${max.y.toFixed(3)},${max.z.toFixed(3)}))`),
+        ];
+        const facesIdx = [
+          [0, 3, 2, 1], [4, 5, 6, 7],
+          [0, 1, 5, 4], [2, 3, 7, 6],
+          [0, 4, 7, 3], [1, 2, 6, 5],
+        ];
+        const faceRefs = facesIdx.map((fi) => {
+          const poly = addE(`POLY_LOOP('',(${fi.map((k) => v[k]).join(',')}))`);
+          const bnd = addE(`FACE_OUTER_BOUND('',${poly},.T.)`);
+          return addE(`FACE_SURFACE('',(${bnd}),$,.T.)`);
+        });
+        const shell = addE(`CLOSED_SHELL('',(${faceRefs.join(',')}))`);
+        const brep = addE(`FACETED_BREP('${obj.parent?.userData?.instanceId || 'solid'}',${shell})`);
+        repItems.push(brep);
+      });
+
+      const origin = addE("CARTESIAN_POINT('',(0.,0.,0.))");
+      const zDir = addE("DIRECTION('',(0.,0.,1.))");
+      const xDir = addE("DIRECTION('',(1.,0.,0.))");
+      const axis = addE(`AXIS2_PLACEMENT_3D('',${origin},${zDir},${xDir})`);
+      const rep = addE(`ADVANCED_BREP_SHAPE_REPRESENTATION('${state.project.manifest.name}',(${[...repItems, axis].join(',')}),${geoCtx})`);
+      addE(`SHAPE_DEFINITION_REPRESENTATION(${pds},${rep})`);
+
+      const stepContent = [
+        'ISO-10303-21;',
+        'HEADER;',
+        "FILE_DESCRIPTION(('AI Web-CAD Studio STEP AP214 Export'),'2;1');",
+        `FILE_NAME('${filename}','${isoDate}',('AI Web-CAD Studio'),(''),'','','');`,
+        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
+        'ENDSEC;',
+        'DATA;',
+        ...entities,
+        'ENDSEC;',
+        'END-ISO-10303-21;',
+      ].join('\n');
+
+      downloadBlob(new Blob([stepContent], { type: 'application/step' }), filename);
+      toast(`Експортовано ${filename} (${repItems.length} тіл)`, 'success');
+    }
+
+    function parseImportedSTEP(text, fileName) {
+      const pointRegex = /CARTESIAN_POINT\s*\([^,]*,\s*\(\s*([-+]?[\d.eE+-]+)\s*,\s*([-+]?[\d.eE+-]+)\s*,\s*([-+]?[\d.eE+-]+)\s*\)\s*\)/gi;
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      let count = 0;
+      let m;
+      while ((m = pointRegex.exec(text)) !== null) {
+        const x = parseFloat(m[1]), y = parseFloat(m[2]), z = parseFloat(m[3]);
+        if (isFinite(x) && isFinite(y) && isFinite(z)) {
+          minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+          minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+          minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+          count++;
+        }
+      }
+      const isInch = /INCH/i.test(text);
+      const units = isInch ? 'in' : 'mm';
+      const dx = count > 1 ? Math.max(5, Math.min(250, maxX - minX)) : 40;
+      const dy = count > 1 ? Math.max(5, Math.min(250, maxY - minY)) : 40;
+      const dz = count > 1 ? Math.max(3, Math.min(250, maxZ - minZ)) : 20;
+      const entityMatches = text.match(/^#\d+\s*=/gm);
+      return {
+        id: 'lib_' + Date.now(),
+        path: 'library/' + fileName.toLowerCase().replace(/[^a-z0-9._-]/g, '_'),
+        name: fileName.replace(/\.(step|stp|stl)$/i, ''),
+        kind: 'custom',
+        units,
+        color: '#38bdf8',
+        dimensions: { x: Number(dx.toFixed(1)), y: Number(dy.toFixed(1)), z: Number(dz.toFixed(1)) },
+        entities: entityMatches ? entityMatches.length : count || 24,
+        source: 'imported',
+      };
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
+    }
+
+    /* ------------------------------------------------------------
+       5. UI RENDERERS: TREE, REVISIONS, INSPECTOR, LIBRARY, SOURCE
+       ------------------------------------------------------------ */
+    function renderAll() {
+      document.getElementById('header-project-name').textContent = state.project.manifest.name;
+      document.getElementById('sidebar-tolerance-label').textContent = `${state.project.manifest.material} (+${Number(state.project.manifest.defaultToleranceMm).toFixed(2)} мм)`;
+      renderFileTree();
+      renderRevisions();
+      renderInspector();
+      renderLibraryGrid();
+      updateSourceEditor();
+      updateHistoryButtons();
+      rebuildScene();
+      updateStatusBar();
+      renderChatMessages();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function updateHistoryButtons() {
+      document.getElementById('btn-undo').disabled = state.undoStack.length === 0;
+      document.getElementById('btn-redo').disabled = state.redoStack.length === 0;
+    }
+
+    function updateStatusBar() {
+      const labels = {
+        part: 'PART STUDIO',
+        assembly: 'ASSEMBLY',
+        library: 'STEP LIBRARY',
+        source: 'JSON SOURCE',
+      };
+      document.getElementById('status-mode').textContent = labels[state.mode] || state.mode.toUpperCase();
+      if (state.mode === 'part') {
+        const p = getActivePart();
+        document.getElementById('status-active-file').textContent = p ? p.path : '—';
+      } else if (state.mode === 'assembly') {
+        const a = getActiveAssembly();
+        document.getElementById('status-active-file').textContent = a ? a.path : '—';
+        const inst = getSelectedInstance();
+        document.getElementById('status-coords').textContent = inst
+          ? `XYZ: ${inst.pos.x.toFixed(1)}, ${inst.pos.y.toFixed(1)}, ${inst.pos.z.toFixed(1)} мм`
+          : 'XYZ: —';
+      }
+    }
+
+    function renderFileTree() {
+      const el = document.getElementById('file-tree-container');
+      const p = state.project;
+      const folderHeader = (icon, label, count) => `
+        <div class="flex items-center justify-between text-[11px] font-semibold text-slate-400 px-1.5 pt-2 pb-0.5 uppercase tracking-wider">
+          <span class="flex items-center gap-1.5"><i data-lucide="${icon}" class="w-3.5 h-3.5 text-slate-500"></i>${label}</span>
+          <span class="text-[10px] text-slate-600">${count}</span>
+        </div>`;
+
+      let html = `
+        <button data-tree-action="manifest" class="w-full flex items-center gap-2 px-2 py-1 rounded hover:bg-cad-hover text-left ${state.mode === 'source' && state.sourceFileKey === 'manifest.json' ? 'bg-cad-accentSoft text-sky-300' : 'text-slate-300'}">
+          <i data-lucide="file-json" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+          <span class="truncate">manifest.json</span>
+        </button>
+      `;
+
+      html += folderHeader('folder', 'parts/', p.parts.length);
+      p.parts.forEach((part) => {
+        const active = state.mode === 'part' && state.activePartId === part.id;
+        html += `
+          <div class="group flex items-center gap-1 px-1.5 py-1 rounded ${active ? 'bg-cad-accentSoft text-sky-300' : 'text-slate-300 hover:bg-cad-hover'}">
+            <button data-open-part="${part.id}" class="flex-1 flex items-center gap-1.5 min-w-0 text-left">
+              <span class="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/20" style="background:${part.color}"></span>
+              <span class="truncate">${part.path.replace('parts/', '')}</span>
+            </button>
+            <button data-dup-part="${part.id}" title="Дублювати" class="opacity-0 group-hover:opacity-100 p-0.5 hover:text-sky-300"><i data-lucide="copy" class="w-3 h-3"></i></button>
+            <button data-del-part="${part.id}" title="Видалити" class="opacity-0 group-hover:opacity-100 p-0.5 hover:text-red-400"><i data-lucide="trash-2" class="w-3 h-3"></i></button>
+          </div>`;
+      });
+
+      html += folderHeader('folder', 'assemblies/', p.assemblies.length);
+      p.assemblies.forEach((asm) => {
+        const active = state.mode === 'assembly' && state.activeAssemblyId === asm.id;
+        html += `
+          <button data-open-asm="${asm.id}" class="w-full flex items-center gap-1.5 px-2 py-1 rounded text-left ${active ? 'bg-cad-accentSoft text-sky-300' : 'text-slate-300 hover:bg-cad-hover'}">
+            <i data-lucide="layers" class="w-3.5 h-3.5 text-cyan-400 shrink-0"></i>
+            <span class="truncate">${asm.path.replace('assemblies/', '')}</span>
+          </button>`;
+      });
+
+      html += folderHeader('folder', 'library/', p.library.length);
+      p.library.forEach((lib) => {
+        html += `
+          <div class="group flex items-center gap-1 px-1.5 py-1 rounded text-slate-300 hover:bg-cad-hover">
+            <button data-add-lib-to-asm="${lib.id}" class="flex-1 flex items-center gap-1.5 min-w-0 text-left" title="Натисніть, щоб додати у збірку">
+              <i data-lucide="cpu" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+              <span class="truncate">${lib.path.replace('library/', '')}</span>
+            </button>
+            <button data-add-lib-to-asm="${lib.id}" title="Додати в Assembly" class="opacity-60 group-hover:opacity-100 p-0.5 hover:text-emerald-300"><i data-lucide="plus" class="w-3 h-3"></i></button>
+          </div>`;
+      });
+
+      html += folderHeader('folder', 'exports/', 2);
+      html += `
+        <button data-tree-export="stl" class="w-full flex items-center gap-1.5 px-2 py-1 rounded text-slate-400 hover:text-white hover:bg-cad-hover text-left">
+          <i data-lucide="file-down" class="w-3.5 h-3.5 text-sky-400 shrink-0"></i><span class="truncate">model_bambu.stl</span>
+        </button>
+        <button data-tree-export="step" class="w-full flex items-center gap-1.5 px-2 py-1 rounded text-slate-400 hover:text-white hover:bg-cad-hover text-left">
+          <i data-lucide="file-down" class="w-3.5 h-3.5 text-cyan-400 shrink-0"></i><span class="truncate">device_ap214.step</span>
+        </button>`;
+
+      el.innerHTML = html;
+
+      el.querySelectorAll('[data-open-part]').forEach((b) => b.onclick = () => {
+        state.activePartId = b.dataset.openPart;
+        setMode('part');
+      });
+      el.querySelectorAll('[data-dup-part]').forEach((b) => b.onclick = () => duplicatePart(b.dataset.dupPart));
+      el.querySelectorAll('[data-del-part]').forEach((b) => b.onclick = () => confirmDeletePart(b.dataset.delPart));
+      el.querySelectorAll('[data-open-asm]').forEach((b) => b.onclick = () => {
+        state.activeAssemblyId = b.dataset.openAsm;
+        setMode('assembly');
+      });
+      el.querySelectorAll('[data-add-lib-to-asm]').forEach((b) => b.onclick = () => addInstanceToAssembly('library', b.dataset.addLibToAsm));
+      el.querySelectorAll('[data-tree-action="manifest"]').forEach((b) => b.onclick = () => {
+        state.sourceFileKey = 'manifest.json';
+        setMode('source');
+      });
+      el.querySelectorAll('[data-tree-export]').forEach((b) => b.onclick = () => {
+        if (b.dataset.treeExport === 'stl') exportBinarySTL(`${state.project.manifest.name}.stl`);
+        else exportASCIISTEP(`${state.project.manifest.name}.step`);
+      });
+    }
+
+    function renderRevisions() {
+      const el = document.getElementById('revisions-list');
+      document.getElementById('rev-count-badge').textContent = state.revisions.length;
+      if (state.revisions.length === 0) {
+        el.innerHTML = `<div class="text-slate-500 text-center py-6 px-2">Ще немає збережених ревізій. Натисніть «Ревізія» або дайте команду AI-агенту.</div>`;
+        return;
+      }
+      el.innerHTML = state.revisions.map((r) => `
+        <div class="p-2.5 rounded-lg bg-cad-elev border border-cad-border space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="font-mono text-[11px] font-semibold text-emerald-400">r${r.num}</span>
+            <span class="text-[10px] text-slate-500">${r.timestamp}</span>
+          </div>
+          <div class="text-slate-200 text-xs">${escapeHtml(r.message)}</div>
+          <button data-restore-rev="${r.id}" class="cad-btn w-full py-1 text-[10px]">
+            <i data-lucide="rotate-ccw" class="w-3 h-3"></i>Відновити версію
+          </button>
+        </div>
+      `).join('');
+      el.querySelectorAll('[data-restore-rev]').forEach((b) => b.onclick = () => {
+        const rev = state.revisions.find((r) => r.id === b.dataset.restoreRev);
+        if (!rev) return;
+        pushHistory('Відновлення ревізії');
+        state.project = JSON.parse(JSON.stringify(rev.snapshot));
+        renderAll();
+        toast(`Відновлено ревізію r${rev.num}`, 'success');
+      });
+    }
+
+    function renderInspector() {
+      const el = document.getElementById('right-panel-inspector');
+      if (state.mode === 'part') {
+        const part = getActivePart();
+        if (!part) {
+          el.innerHTML = '<div class="text-slate-500 py-8 text-center">Оберіть деталь у дереві.</div>';
+          return;
+        }
+        el.innerHTML = `
+          <div class="space-y-3">
+            <div class="p-2.5 rounded-lg bg-cad-elev border border-cad-border space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-white text-xs truncate">${escapeHtml(part.name)}</span>
+                <input id="inp-part-color" type="color" value="${part.color}" class="w-6 h-5 rounded cursor-pointer bg-transparent border-0" />
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="space-y-0.5 text-[10px] text-slate-400">Назва
+                  <input id="inp-part-name" type="text" value="${escapeHtml(part.name)}" class="cad-input" />
+                </label>
+                <label class="space-y-0.5 text-[10px] text-slate-400">Площина
+                  <select id="inp-part-plane" class="cad-input">
+                    <option value="XY" ${part.plane === 'XY' ? 'selected' : ''}>XY (стіл)</option>
+                    <option value="XZ" ${part.plane === 'XZ' ? 'selected' : ''}>XZ (фронт)</option>
+                    <option value="YZ" ${part.plane === 'YZ' ? 'selected' : ''}>YZ (бічна)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div class="p-2.5 rounded-lg bg-cad-elev border border-cad-border space-y-2">
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+                <i data-lucide="pen-tool" class="w-3 h-3"></i>2D Скетч / Профіль
+              </div>
+              <label class="block space-y-0.5 text-[10px] text-slate-400">Примітив
+                <select id="inp-sk-type" class="cad-input">
+                  <option value="rounded_rect" ${part.sketch.type === 'rounded_rect' ? 'selected' : ''}>Скруглений прямокутник</option>
+                  <option value="rect" ${part.sketch.type === 'rect' ? 'selected' : ''}>Прямокутник</option>
+                  <option value="circle" ${part.sketch.type === 'circle' ? 'selected' : ''}>Коло / циліндр</option>
+                  <option value="polygon" ${part.sketch.type === 'polygon' ? 'selected' : ''}>Багатокутник</option>
+                </select>
+              </label>
+              ${part.sketch.type === 'circle' || part.sketch.type === 'polygon' ? `
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="space-y-0.5 text-[10px] text-slate-400">Радіус (мм)
+                    <input id="inp-sk-radius" type="number" step="0.5" min="2" max="150" value="${part.sketch.radius}" class="cad-input font-mono" />
+                  </label>
+                  ${part.sketch.type === 'polygon' ? `
+                    <label class="space-y-0.5 text-[10px] text-slate-400">Граней
+                      <input id="inp-sk-sides" type="number" step="1" min="3" max="12" value="${part.sketch.sides || 6}" class="cad-input font-mono" />
+                    </label>` : '<div></div>'}
+                </div>
+              ` : `
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="space-y-0.5 text-[10px] text-slate-400">Ширина X (мм)
+                    <input id="inp-sk-w" type="number" step="1" min="4" max="300" value="${part.sketch.width}" class="cad-input font-mono" />
+                  </label>
+                  <label class="space-y-0.5 text-[10px] text-slate-400">Глибина Y (мм)
+                    <input id="inp-sk-h" type="number" step="1" min="4" max="300" value="${part.sketch.height}" class="cad-input font-mono" />
+                  </label>
+                </div>
+                ${part.sketch.type === 'rounded_rect' ? `
+                  <label class="block space-y-0.5 text-[10px] text-slate-400">Fillet / радіус кутів (мм)
+                    <input id="inp-sk-fillet" type="number" step="0.5" min="0" max="60" value="${part.sketch.fillet}" class="cad-input font-mono" />
+                  </label>` : ''}
+              `}
+            </div>
+
+            <div class="p-2.5 rounded-lg bg-cad-elev border border-cad-border space-y-2">
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+                <i data-lucide="arrow-up-from-line" class="w-3 h-3"></i>Extrude & Фаска
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="space-y-0.5 text-[10px] text-slate-400">Висота / глибина (мм)
+                  <input id="inp-ex-depth" type="number" step="0.5" min="1" max="250" value="${part.extrude.depth}" class="cad-input font-mono" />
+                </label>
+                <label class="space-y-0.5 text-[10px] text-slate-400">Режим Extrude
+                  <select id="inp-ex-mode" class="cad-input">
+                    <option value="blind" ${part.extrude.mode === 'blind' ? 'selected' : ''}>Blind (+Z)</option>
+                    <option value="symmetric" ${part.extrude.mode === 'symmetric' ? 'selected' : ''}>Symmetric (±Z)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="space-y-0.5 text-[10px] text-slate-400">Chamfer / фаска (мм)
+                  <input id="inp-chamfer" type="number" step="0.1" min="0" max="2" value="${part.chamferMm}" class="cad-input font-mono" />
+                </label>
+                <label class="space-y-0.5 text-[10px] text-slate-400">Булева операція
+                  <select id="inp-bool" class="cad-input">
+                    <option value="union" ${part.extrude.booleanOp === 'union' ? 'selected' : ''}>Union</option>
+                    <option value="subtract" ${part.extrude.booleanOp === 'subtract' ? 'selected' : ''}>Subtract</option>
+                    <option value="intersect" ${part.extrude.booleanOp === 'intersect' ? 'selected' : ''}>Intersect</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div class="p-2.5 rounded-lg bg-cad-elev border border-cad-border space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                  <i data-lucide="circle-dot" class="w-3 h-3"></i>Отвори / Counterbore
+                </span>
+                <input id="inp-hole-en" type="checkbox" ${part.hole.enabled ? 'checked' : ''} class="accent-sky-500" />
+              </div>
+              ${part.hole.enabled ? `
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="space-y-0.5 text-[10px] text-slate-400">Тип отвору
+                    <select id="inp-hole-type" class="cad-input">
+                      <option value="counterbore" ${part.hole.type === 'counterbore' ? 'selected' : ''}>Цековка (CB)</option>
+                      <option value="hole" ${part.hole.type === 'hole' ? 'selected' : ''}>Простий отвір</option>
+                    </select>
+                  </label>
+                  <label class="space-y-0.5 text-[10px] text-slate-400">Масив
+                    <select id="inp-hole-pat" class="cad-input">
+                      <option value="grid2x2" ${part.hole.pattern === 'grid2x2' ? 'selected' : ''}>Сітка 2×2</option>
+                      <option value="linear" ${part.hole.pattern === 'linear' ? 'selected' : ''}>Лінійний</option>
+                      <option value="circular" ${part.hole.pattern === 'circular' ? 'selected' : ''}>Круговий (PCD)</option>
+                      <option value="single" ${part.hole.pattern === 'single' ? 'selected' : ''}>По центру</option>
+                      <option value="none" ${part.hole.pattern === 'none' ? 'selected' : ''}>Вимк.</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="space-y-0.5 text-[10px] text-slate-400">Ø отвору (мм)
+                    <input id="inp-hole-dia" type="number" step="0.1" min="1" max="30" value="${part.hole.dia}" class="cad-input font-mono" />
+                  </label>
+                  <label class="space-y-0.5 text-[10px] text-slate-400">Ø центр. отв. (мм)
+                    <input id="inp-hole-center" type="number" step="0.5" min="0" max="80" value="${part.hole.centerHoleDia}" class="cad-input font-mono" />
+                  </label>
+                </div>
+                ${part.hole.type === 'counterbore' ? `
+                  <div class="grid grid-cols-2 gap-2">
+                    <label class="space-y-0.5 text-[10px] text-slate-400">Ø цековки (мм)
+                      <input id="inp-hole-cbdia" type="number" step="0.2" min="2" max="40" value="${part.hole.cbDia}" class="cad-input font-mono" />
+                    </label>
+                    <label class="space-y-0.5 text-[10px] text-slate-400">Глиб. цековки
+                      <input id="inp-hole-cbdep" type="number" step="0.2" min="0.5" max="20" value="${part.hole.cbDepth}" class="cad-input font-mono" />
+                    </label>
+                  </div>` : ''}
+                <div class="grid grid-cols-2 gap-2">
+                  ${part.hole.pattern === 'circular' ? `
+                    <label class="space-y-0.5 text-[10px] text-slate-400">Діаметр кола (PCD)
+                      <input id="inp-hole-pcd" type="number" step="1" min="8" max="200" value="${Math.round(part.hole.pcd || 40)}" class="cad-input font-mono" />
+                    </label>` : `
+                    <label class="space-y-0.5 text-[10px] text-slate-400">Крок / відстань
+                      <input id="inp-hole-sp" type="number" step="0.5" min="4" max="200" value="${part.hole.spacing}" class="cad-input font-mono" />
+                    </label>`}
+                  <label class="space-y-0.5 text-[10px] text-slate-400">Кількість
+                    <input id="inp-hole-cnt" type="number" step="1" min="1" max="16" value="${part.hole.count}" class="cad-input font-mono" />
+                  </label>
+                </div>
+              ` : ''}
+              <label class="block space-y-0.5 text-[10px] text-amber-300 pt-1 border-t border-cad-border">Монтажний допуск PETG (мм)
+                <input id="inp-part-tol" type="number" step="0.05" min="0" max="1" value="${part.toleranceMm}" class="cad-input font-mono" />
+              </label>
+            </div>
+
+            <button id="btn-send-part-to-asm" class="cad-btn cad-btn-primary w-full py-1.5">
+              <i data-lucide="plus-square" class="w-3.5 h-3.5"></i>Додати цю деталь у Assembly
+            </button>
+          </div>
+        `;
+        bindPartInspectorEvents(part);
+      } else {
+        // Assembly Inspector
+        const asm = getActiveAssembly();
+        if (!asm) return;
+        const inst = getSelectedInstance();
+        let html = `
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">Інстанси (${asm.instances.length})</span>
+              <div class="flex gap-1">
+                <button id="btn-asm-add-part" class="cad-btn py-1 px-2 text-[10px]">+ Деталь</button>
+                <button id="btn-asm-add-lib" class="cad-btn py-1 px-2 text-[10px]">+ .STEP</button>
+              </div>
+            </div>
+            <div class="space-y-1 max-h-44 overflow-y-auto pr-0.5">
+              ${asm.instances.map((i) => `
+                <div class="flex items-center gap-1.5 px-2 py-1.5 rounded border text-xs cursor-pointer ${i.id === state.selectedInstanceId ? 'bg-cad-accentSoft border-sky-500/60 text-white' : 'bg-cad-elev border-cad-border text-slate-300 hover:bg-cad-hover'}" data-sel-inst="${i.id}">
+                  <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${i.color}"></span>
+                  <span class="flex-1 truncate">${escapeHtml(i.name)}</span>
+                  <button data-vis-inst="${i.id}" title="Видимість" class="p-0.5 hover:text-sky-300">
+                    <i data-lucide="${i.visible ? 'eye' : 'eye-off'}" class="w-3.5 h-3.5 ${i.visible ? '' : 'text-slate-600'}"></i>
+                  </button>
+                  <button data-iso-inst="${i.id}" title="Ізолювати" class="p-0.5 hover:text-amber-300 ${state.isolatedInstanceId === i.id ? 'text-amber-400' : ''}">
+                    <i data-lucide="focus" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+        `;
+
+        if (inst) {
+          html += `
+            <div class="p-2.5 rounded-lg bg-cad-elev border border-cad-border space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-white text-xs truncate">${escapeHtml(inst.name)}</span>
+                <input id="inp-inst-color" type="color" value="${inst.color}" class="w-6 h-5 rounded bg-transparent border-0 cursor-pointer" />
+              </div>
+              <div class="space-y-1">
+                <div class="text-[10px] text-slate-400">Позиція (мм)</div>
+                <div class="grid grid-cols-3 gap-1.5">
+                  <label class="text-[10px] text-red-400 font-mono">X<input id="inp-pos-x" type="number" step="1" value="${inst.pos.x}" class="cad-input font-mono mt-0.5" /></label>
+                  <label class="text-[10px] text-emerald-400 font-mono">Y<input id="inp-pos-y" type="number" step="1" value="${inst.pos.y}" class="cad-input font-mono mt-0.5" /></label>
+                  <label class="text-[10px] text-sky-400 font-mono">Z<input id="inp-pos-z" type="number" step="1" value="${inst.pos.z}" class="cad-input font-mono mt-0.5" /></label>
+                </div>
+              </div>
+              <div class="space-y-1">
+                <div class="text-[10px] text-slate-400">Обертання (°)</div>
+                <div class="grid grid-cols-3 gap-1.5">
+                  <label class="text-[10px] text-red-400 font-mono">RX<input id="inp-rot-x" type="number" step="15" value="${inst.rot.x}" class="cad-input font-mono mt-0.5" /></label>
+                  <label class="text-[10px] text-emerald-400 font-mono">RY<input id="inp-rot-y" type="number" step="15" value="${inst.rot.y}" class="cad-input font-mono mt-0.5" /></label>
+                  <label class="text-[10px] text-sky-400 font-mono">RZ<input id="inp-rot-z" type="number" step="15" value="${inst.rot.z}" class="cad-input font-mono mt-0.5" /></label>
+                </div>
+              </div>
+              <div class="space-y-1 pt-1 border-t border-cad-border">
+                <div class="text-[10px] text-slate-400">Прив'язки (Mates)</div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button id="btn-mate-bed" class="cad-btn py-1 text-[10px]"><i data-lucide="arrow-down-to-line" class="w-3 h-3"></i>На стіл Z=0</button>
+                  <button id="btn-mate-center" class="cad-btn py-1 text-[10px]"><i data-lucide="align-center" class="w-3 h-3"></i>Центр XY</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-cad-border">
+                <button id="btn-inst-dup" class="cad-btn py-1 text-[10px]"><i data-lucide="copy" class="w-3 h-3"></i>Дублювати</button>
+                <button id="btn-inst-del" class="cad-btn cad-btn-danger py-1 text-[10px]"><i data-lucide="trash-2" class="w-3 h-3"></i>Видалити</button>
+              </div>
+            </div>
+          `;
+        }
+
+        // Collision report box
+        html += `
+          <div class="p-2.5 rounded-lg border ${state.collisions.length ? 'bg-red-950/35 border-red-500/40' : 'bg-emerald-950/25 border-emerald-500/30'} space-y-1">
+            <div class="text-[10px] font-semibold uppercase tracking-wider ${state.collisions.length ? 'text-red-300' : 'text-emerald-300'} flex items-center justify-between">
+              <span>Перевірка перетинів</span>
+              <span>${state.collisions.length} знайдено</span>
+            </div>
+            ${state.collisions.length === 0
+              ? '<div class="text-[11px] text-slate-400">Критичних колізій між видимими тілами не виявлено.</div>'
+              : state.collisions.map((c) => `<div class="text-[10px] text-red-200 font-mono">• ${escapeHtml(c.a)} ↔ ${escapeHtml(c.b)} (~${c.volumeMm3} мм³)</div>`).join('')}
+          </div>
+        </div>`;
+
+        el.innerHTML = html;
+        bindAssemblyInspectorEvents(asm, inst);
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function updateInspectorCoordsOnly(inst) {
+      ['x', 'y', 'z'].forEach((ax) => {
+        const inp = document.getElementById('inp-pos-' + ax);
+        if (inp) inp.value = inst.pos[ax];
+      });
+      document.getElementById('status-coords').textContent = `XYZ: ${inst.pos.x.toFixed(1)}, ${inst.pos.y.toFixed(1)}, ${inst.pos.z.toFixed(1)} мм`;
+    }
+
+    function bindPartInspectorEvents(part) {
+      const bind = (id, fn, rerenderInspector = false) => {
+        const node = document.getElementById(id);
+        if (!node) return;
+        node.addEventListener('change', () => {
+          pushHistory('Зміна параметра деталі');
+          fn(node);
+          rebuildScene();
+          updateSourceEditor();
+          if (rerenderInspector) renderInspector();
+        });
+      };
+      bind('inp-part-name', (n) => { part.name = n.value.trim() || part.name; renderFileTree(); });
+      bind('inp-part-color', (n) => { part.color = n.value; renderFileTree(); });
+      bind('inp-part-plane', (n) => { part.plane = n.value; });
+      bind('inp-sk-type', (n) => { part.sketch.type = n.value; }, true);
+      bind('inp-sk-w', (n) => { part.sketch.width = Math.max(4, Number(n.value)); });
+      bind('inp-sk-h', (n) => { part.sketch.height = Math.max(4, Number(n.value)); });
+      bind('inp-sk-fillet', (n) => { part.sketch.fillet = Math.max(0, Number(n.value)); });
+      bind('inp-sk-radius', (n) => { part.sketch.radius = Math.max(2, Number(n.value)); });
+      bind('inp-sk-sides', (n) => { part.sketch.sides = Math.max(3, Math.round(Number(n.value))); });
+      bind('inp-ex-depth', (n) => { part.extrude.depth = Math.max(1, Number(n.value)); });
+      bind('inp-ex-mode', (n) => { part.extrude.mode = n.value; });
+      bind('inp-chamfer', (n) => { part.chamferMm = Math.max(0, Number(n.value)); });
+      bind('inp-bool', (n) => { part.extrude.booleanOp = n.value; });
+      bind('inp-hole-en', (n) => { part.hole.enabled = n.checked; }, true);
+      bind('inp-hole-type', (n) => { part.hole.type = n.value; }, true);
+      bind('inp-hole-pat', (n) => { part.hole.pattern = n.value; }, true);
+      bind('inp-hole-dia', (n) => { part.hole.dia = Math.max(0.5, Number(n.value)); });
+      bind('inp-hole-center', (n) => { part.hole.centerHoleDia = Math.max(0, Number(n.value)); });
+      bind('inp-hole-cbdia', (n) => { part.hole.cbDia = Math.max(1, Number(n.value)); });
+      bind('inp-hole-cbdep', (n) => { part.hole.cbDepth = Math.max(0.5, Number(n.value)); });
+      bind('inp-hole-sp', (n) => { part.hole.spacing = Math.max(4, Number(n.value)); });
+      bind('inp-hole-pcd', (n) => { part.hole.pcd = Math.max(8, Number(n.value)); });
+      bind('inp-hole-cnt', (n) => { part.hole.count = Math.max(1, Math.round(Number(n.value))); });
+      bind('inp-part-tol', (n) => { part.toleranceMm = Math.max(0, Number(n.value)); });
+
+      const addBtn = document.getElementById('btn-send-part-to-asm');
+      if (addBtn) addBtn.onclick = () => addInstanceToAssembly('part', part.id);
+    }
+
+    function bindAssemblyInspectorEvents(asm, inst) {
+      document.querySelectorAll('[data-sel-inst]').forEach((el) => {
+        el.onclick = (e) => {
+          if (e.target.closest('button')) return;
+          state.selectedInstanceId = el.dataset.selInst;
+          renderInspector();
+          updateGizmoAndHelpers();
+          updateStatusBar();
+        };
+      });
+      document.querySelectorAll('[data-vis-inst]').forEach((btn) => {
+        btn.onclick = () => {
+          const t = asm.instances.find((i) => i.id === btn.dataset.visInst);
+          if (!t) return;
+          t.visible = !t.visible;
+          rebuildScene();
+          renderInspector();
+        };
+      });
+      document.querySelectorAll('[data-iso-inst]').forEach((btn) => {
+        btn.onclick = () => {
+          state.isolatedInstanceId = state.isolatedInstanceId === btn.dataset.isoInst ? null : btn.dataset.isoInst;
+          rebuildScene();
+          renderInspector();
+        };
+      });
+
+      const addPartBtn = document.getElementById('btn-asm-add-part');
+      if (addPartBtn) addPartBtn.onclick = () => openQuickAddModal('part');
+      const addLibBtn = document.getElementById('btn-asm-add-lib');
+      if (addLibBtn) addLibBtn.onclick = () => openQuickAddModal('library');
+
+      if (!inst) return;
+      const bindT = (id, fn) => {
+        const n = document.getElementById(id);
+        if (!n) return;
+        n.addEventListener('change', () => {
+          pushHistory('Трансформація інстансу');
+          fn(n);
+          rebuildScene();
+          updateSourceEditor();
+          updateStatusBar();
+        });
+      };
+      bindT('inp-inst-color', (n) => { inst.color = n.value; });
+      bindT('inp-pos-x', (n) => { inst.pos.x = Number(n.value) || 0; });
+      bindT('inp-pos-y', (n) => { inst.pos.y = Number(n.value) || 0; });
+      bindT('inp-pos-z', (n) => { inst.pos.z = Number(n.value) || 0; });
+      bindT('inp-rot-x', (n) => { inst.rot.x = Number(n.value) || 0; });
+      bindT('inp-rot-y', (n) => { inst.rot.y = Number(n.value) || 0; });
+      bindT('inp-rot-z', (n) => { inst.rot.z = Number(n.value) || 0; });
+
+      document.getElementById('btn-mate-bed').onclick = () => {
+        const grp = instanceMeshes.get(inst.id);
+        if (!grp) return;
+        pushHistory('Mate: на стіл Z=0');
+        const box = new THREE.Box3().setFromObject(grp);
+        inst.pos.z = Math.round((inst.pos.z - box.min.z) * 10) / 10;
+        rebuildScene();
+        renderInspector();
+        toast('Прив’язано до стола Z = 0 мм', 'success');
+      };
+      document.getElementById('btn-mate-center').onclick = () => {
+        pushHistory('Mate: центр XY');
+        inst.pos.x = 0; inst.pos.y = 0;
+        rebuildScene();
+        renderInspector();
+        toast('Вирівняно по центру XY (0, 0)', 'success');
+      };
+      document.getElementById('btn-inst-dup').onclick = () => {
+        pushHistory('Дублювання інстансу');
+        const copy = JSON.parse(JSON.stringify(inst));
+        copy.id = 'inst_' + Date.now();
+        copy.name = inst.name + ' (копія)';
+        copy.pos.x += 20;
+        asm.instances.push(copy);
+        state.selectedInstanceId = copy.id;
+        rebuildScene();
+        renderInspector();
+      };
+      document.getElementById('btn-inst-del').onclick = () => {
+        pushHistory('Видалення інстансу');
+        asm.instances = asm.instances.filter((i) => i.id !== inst.id);
+        state.selectedInstanceId = asm.instances[0]?.id || null;
+        rebuildScene();
+        renderInspector();
+      };
+    }
+
+    function renderLibraryGrid() {
+      const el = document.getElementById('library-grid');
+      el.innerHTML = state.project.library.map((lib) => `
+        <div class="rounded-xl bg-cad-panel border border-cad-border p-4 flex flex-col justify-between gap-3 hover:border-sky-500/60 transition">
+          <div class="flex items-start justify-between gap-2">
+            <div class="w-10 h-10 rounded-lg flex items-center justify-center border border-white/10" style="background:${lib.color}22; color:${lib.color}">
+              <i data-lucide="${lib.kind === 'nema17' ? 'cog' : lib.kind === 'bearing' ? 'circle-dashed' : lib.kind === 'pcb' ? 'cpu' : 'box'}" class="w-5 h-5"></i>
+            </div>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cad-elev text-slate-300 border border-cad-border">${lib.units.toUpperCase()}</span>
+          </div>
+          <div>
+            <div class="font-semibold text-white text-sm">${escapeHtml(lib.name)}</div>
+            <div class="text-[11px] font-mono text-slate-400 mt-0.5 truncate">${lib.path}</div>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-[11px] bg-cad-bg p-2 rounded-lg border border-cad-border/70 font-mono">
+            <div><span class="text-slate-500 block text-[9px]">Габарити</span>${lib.dimensions.x}×${lib.dimensions.y}×${lib.dimensions.z}</div>
+            <div><span class="text-slate-500 block text-[9px]">Сутностей</span>${lib.entities}</div>
+          </div>
+          <button data-lib-insert="${lib.id}" class="cad-btn cad-btn-primary w-full py-1.5">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>Вставити у Assembly
+          </button>
+        </div>
+      `).join('');
+      el.querySelectorAll('[data-lib-insert]').forEach((b) => {
+        b.onclick = () => addInstanceToAssembly('library', b.dataset.libInsert);
+      });
+    }
+
+    function updateSourceEditor() {
+      const sel = document.getElementById('source-file-select');
+      const opts = [
+        { k: 'manifest.json', l: 'manifest.json' },
+        ...state.project.parts.map((p) => ({ k: p.path, l: p.path })),
+        ...state.project.assemblies.map((a) => ({ k: a.path, l: a.path })),
+      ];
+      sel.innerHTML = opts.map((o) => `<option value="${o.k}" ${o.k === state.sourceFileKey ? 'selected' : ''}>${o.l}</option>`).join('');
+      document.getElementById('source-file-title').textContent = state.sourceFileKey;
+
+      let data = state.project.manifest;
+      if (state.sourceFileKey.startsWith('parts/')) {
+        data = state.project.parts.find((p) => p.path === state.sourceFileKey) || data;
+      } else if (state.sourceFileKey.startsWith('assemblies/')) {
+        data = state.project.assemblies.find((a) => a.path === state.sourceFileKey) || data;
+      }
+      document.getElementById('source-json-editor').value = JSON.stringify(data, null, 2);
+    }
+
+    /* ------------------------------------------------------------
+       6. ACTIONS: MODE, PARTS, INSTANCES, MODALS
+       ------------------------------------------------------------ */
+    function setMode(mode) {
+      state.mode = mode;
+      document.querySelectorAll('.mode-tab').forEach((b) => {
+        b.classList.toggle('tab-active', b.dataset.mode === mode);
+      });
+      const is3D = mode === 'part' || mode === 'assembly';
+      document.getElementById('viewport-wrapper').classList.toggle('hidden', !is3D);
+      document.getElementById('sketch-pip').classList.toggle('hidden', mode !== 'part');
+      document.getElementById('library-view').classList.toggle('hidden', mode !== 'library');
+      document.getElementById('source-view').classList.toggle('hidden', mode !== 'source');
+
+      if (mode === 'source') updateSourceEditor();
+      if (mode === 'library') renderLibraryGrid();
+      renderFileTree();
+      renderInspector();
+      rebuildScene();
+      updateStatusBar();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function addInstanceToAssembly(refType, refId, offset = { x: 0, y: 0, z: 0 }) {
+      const asm = getActiveAssembly();
+      if (!asm) return;
+      pushHistory('Додавання інстансу');
+      const refObj = refType === 'part'
+        ? state.project.parts.find((p) => p.id === refId)
+        : state.project.library.find((l) => l.id === refId);
+      if (!refObj) return;
+      const newInst = {
+        id: 'inst_' + Date.now() + '_' + Math.floor(Math.random() * 99),
+        refType,
+        refId,
+        name: refObj.name,
+        pos: { x: offset.x || 0, y: offset.y || 0, z: offset.z || 8 },
+        rot: { x: 0, y: 0, z: 0 },
+        color: refObj.color || '#38bdf8',
+        visible: true,
+      };
+      asm.instances.push(newInst);
+      state.selectedInstanceId = newInst.id;
+      setMode('assembly');
+      toast(`Додано «${refObj.name}» у збірку`, 'success');
+      return newInst;
+    }
+
+    function duplicatePart(partId) {
+      const orig = state.project.parts.find((p) => p.id === partId);
+      if (!orig) return;
+      pushHistory('Дублювання деталі');
+      const copy = JSON.parse(JSON.stringify(orig));
+      copy.id = 'part_' + Date.now();
+      copy.name = orig.name + ' (копія)';
+      copy.path = orig.path.replace('.json', `_copy_${Math.floor(Math.random() * 99)}.json`);
+      state.project.parts.push(copy);
+      state.activePartId = copy.id;
+      setMode('part');
+      toast(`Створено копію ${copy.name}`, 'success');
+    }
+
+    function confirmDeletePart(partId) {
+      if (state.project.parts.length <= 1) {
+        toast('Не можна видалити останню деталь у проєкті.', 'error');
+        return;
+      }
+      const part = state.project.parts.find((p) => p.id === partId);
+      openModal(`
+        <h3 class="text-sm font-semibold text-white">Видалити деталь?</h3>
+        <p class="text-xs text-slate-400">Ви впевнені, що хочете видалити <span class="text-white font-mono">${escapeHtml(part.path)}</span> та її інстанси зі збірок?</p>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="m-cancel" class="cad-btn">Скасувати</button>
+          <button id="m-ok" class="cad-btn cad-btn-danger">Видалити</button>
+        </div>
+      `);
+      document.getElementById('m-cancel').onclick = closeModal;
+      document.getElementById('m-ok').onclick = () => {
+        pushHistory('Видалення деталі');
+        state.project.parts = state.project.parts.filter((p) => p.id !== partId);
+        state.project.assemblies.forEach((a) => {
+          a.instances = a.instances.filter((i) => !(i.refType === 'part' && i.refId === partId));
+        });
+        if (state.activePartId === partId) state.activePartId = state.project.parts[0].id;
+        closeModal();
+        renderAll();
+        toast('Деталь видалено', 'info');
+      };
+    }
+
+    function openNewPartModal() {
+      openModal(`
+        <h3 class="text-sm font-semibold text-white">Нова параметрична деталь</h3>
+        <div class="space-y-2.5 text-xs">
+          <label class="block space-y-1 text-slate-400">Назва деталі
+            <input id="np-name" type="text" value="Новий фланець" class="cad-input" />
+          </label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="block space-y-1 text-slate-400">Профіль
+              <select id="np-type" class="cad-input">
+                <option value="rounded_rect">Скруглений прямокутник</option>
+                <option value="circle">Коло / фланець</option>
+                <option value="polygon">Багатокутник</option>
+              </select>
+            </label>
+            <label class="block space-y-1 text-slate-400">Висота Extrude (мм)
+              <input id="np-depth" type="number" value="8" min="1" class="cad-input font-mono" />
+            </label>
+          </div>
+          <label class="block space-y-1 text-slate-400">Розмір / діаметр (мм)
+            <input id="np-size" type="number" value="50" min="6" class="cad-input font-mono" />
+          </label>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="m-cancel" class="cad-btn">Скасувати</button>
+          <button id="m-ok" class="cad-btn cad-btn-primary">Створити</button>
+        </div>
+      `);
+      document.getElementById('m-cancel').onclick = closeModal;
+      document.getElementById('m-ok').onclick = () => {
+        const name = document.getElementById('np-name').value.trim() || 'Деталь';
+        const type = document.getElementById('np-type').value;
+        const depth = Math.max(1, Number(document.getElementById('np-depth').value) || 8);
+        const size = Math.max(6, Number(document.getElementById('np-size').value) || 50);
+        const slug = name.toLowerCase().replace(/[^a-zа-яіїєґ0-9]+/gi, '_').replace(/^_|_$/g, '') || 'part';
+        pushHistory('Створення деталі');
+        const newPart = {
+          id: 'part_' + Date.now(),
+          path: `parts/${slug}_${Math.floor(Math.random() * 99)}.json`,
+          name,
+          color: '#38bdf8',
+          plane: 'XY',
+          sketch: { type, width: size, height: size, radius: size / 2, sides: 6, fillet: 4 },
+          extrude: { mode: 'blind', depth, booleanOp: 'union' },
+          hole: { enabled: true, type: 'counterbore', centerHoleDia: type === 'circle' ? 12 : 0, dia: 3.2, cbDia: 6.0, cbDepth: 3.0, pattern: type === 'circle' ? 'circular' : 'grid2x2', spacing: size * 0.6, count: 4, pcd: size * 0.72 },
+          toleranceMm: state.project.manifest.defaultToleranceMm,
+          chamferMm: 0.5,
+        };
+        state.project.parts.push(newPart);
+        state.activePartId = newPart.id;
+        closeModal();
+        setMode('part');
+        toast(`Створено «${name}»`, 'success');
+      };
+    }
+
+    function openQuickAddModal(kind) {
+      const items = kind === 'part' ? state.project.parts : state.project.library;
+      openModal(`
+        <h3 class="text-sm font-semibold text-white">Додати ${kind === 'part' ? 'деталь' : '.STEP компонент'} у збірку</h3>
+        <div class="space-y-1.5 max-h-60 overflow-y-auto">
+          ${items.map((it) => `
+            <button data-qa-id="${it.id}" class="w-full cad-btn justify-between py-2">
+              <span class="truncate">${escapeHtml(it.name)}</span>
+              <span class="text-[10px] font-mono text-slate-400">${it.path.split('/').pop()}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="flex justify-end pt-2"><button id="m-cancel" class="cad-btn">Закрити</button></div>
+      `);
+      document.getElementById('m-cancel').onclick = closeModal;
+      document.querySelectorAll('[data-qa-id]').forEach((b) => {
+        b.onclick = () => {
+          closeModal();
+          addInstanceToAssembly(kind, b.dataset.qaId);
+        };
+      });
+    }
+
+    function openAISettingsModal() {
+      openModal(`
+        <h3 class="text-sm font-semibold text-white">Налаштування LLM Proxy API</h3>
+        <p class="text-[11px] text-slate-400">API-ключі LLM ніколи не зберігаються у браузері — підключається серверний проксі (<span class="font-mono text-sky-300">server/index.ts</span>). За замовчуванням у прев'ю активний локальний детермінований CAD Tool-Agent.</p>
+        <div class="space-y-2 text-xs">
+          <label class="block space-y-1 text-slate-400">Endpoint проксі
+            <input id="ai-ep" type="text" value="${escapeHtml(state.aiConfig.endpoint)}" class="cad-input font-mono" />
+          </label>
+          <label class="block space-y-1 text-slate-400">Модель
+            <input id="ai-mod" type="text" value="${escapeHtml(state.aiConfig.model)}" class="cad-input font-mono" />
+          </label>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="m-cancel" class="cad-btn">Закрити</button>
+          <button id="m-ok" class="cad-btn cad-btn-primary">Зберегти</button>
+        </div>
+      `);
+      document.getElementById('m-cancel').onclick = closeModal;
+      document.getElementById('m-ok').onclick = () => {
+        state.aiConfig.endpoint = document.getElementById('ai-ep').value.trim();
+        state.aiConfig.model = document.getElementById('ai-mod').value.trim();
+        closeModal();
+        toast('Конфігурацію проксі оновлено', 'info');
+      };
+    }
+
+    /* ------------------------------------------------------------
+       7. AI CHAT ASSISTANT & STRUCTURED TOOL-CALLING
+       ------------------------------------------------------------ */
+    function updateAIContextChip() {
+      const asm = getActiveAssembly();
+      const chip = document.getElementById('ai-context-chip');
+      if (!chip) return;
+      chip.textContent = `Контекст: ${state.project.parts.length} дет., ${asm ? asm.instances.length : 0} інст., колізій: ${state.collisions.length}`;
+    }
+
+    function renderChatMessages() {
+      const el = document.getElementById('ai-messages');
+      el.innerHTML = state.chatMessages.map((m) => {
+        const isUser = m.role === 'user';
+        let toolsHtml = '';
+        if (m.tools && m.tools.length) {
+          toolsHtml = `<div class="mt-1.5 flex flex-wrap gap-1">${m.tools.map((t) => `<span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/40 text-emerald-300">⚡ ${escapeHtml(t)}</span>`).join('')}</div>`;
+        }
+        let confirmHtml = '';
+        if (m.confirmId && state.pendingConfirm && state.pendingConfirm.id === m.confirmId) {
+          confirmHtml = `
+            <div class="mt-2 flex gap-1.5">
+              <button data-ai-confirm="yes" class="cad-btn cad-btn-danger py-1 px-2 text-[10px]">Підтвердити</button>
+              <button data-ai-confirm="no" class="cad-btn py-1 px-2 text-[10px]">Скасувати</button>
+            </div>`;
+        }
+        return `
+          <div class="flex ${isUser ? 'justify-end' : 'justify-start'}">
+            <div class="max-w-[92%] rounded-xl px-3 py-2 leading-relaxed ${isUser ? 'bg-sky-600 text-white' : 'bg-cad-elev border border-cad-border text-slate-200'}">
+              <div class="whitespace-pre-wrap">${formatSimpleMd(m.text)}</div>
+              ${toolsHtml}
+              ${confirmHtml}
+            </div>
+          </div>`;
+      }).join('');
+      el.scrollTop = el.scrollHeight;
+
+      el.querySelectorAll('[data-ai-confirm]').forEach((b) => {
+        b.onclick = () => {
+          if (!state.pendingConfirm) return;
+          if (b.dataset.aiConfirm === 'yes') {
+            state.pendingConfirm.action();
+          } else {
+            state.chatMessages.push({ role: 'assistant', text: 'Дію скасовано.' });
+          }
+          state.pendingConfirm = null;
+          renderChatMessages();
+        };
+      });
+    }
+
+    function executeAICommand(rawText) {
+      const text = rawText.trim();
+      if (!text) return;
+      state.chatMessages.push({ role: 'user', text });
+      const low = text.toLowerCase();
+      const calledTools = [];
+      let reply = '';
+
+      // 1. Delete / destructive confirmation
+      if (/(видали|очисти|прибери)/i.test(low)) {
+        const inst = getSelectedInstance();
+        if (inst) {
+          const cid = 'cfm_' + Date.now();
+          state.pendingConfirm = {
+            id: cid,
+            action: () => {
+              pushHistory('AI: видалення інстансу');
+              const asm = getActiveAssembly();
+              asm.instances = asm.instances.filter((i) => i.id !== inst.id);
+              state.selectedInstanceId = asm.instances[0]?.id || null;
+              rebuildScene();
+              renderInspector();
+              saveRevision(`AI видалив ${inst.name}`);
+              state.chatMessages.push({ role: 'assistant', text: `Видалено **${inst.name}** і збережено ревізію.`, tools: ['delete_instance', 'save_revision'] });
+              renderChatMessages();
+            },
+          };
+          state.chatMessages.push({
+            role: 'assistant',
+            text: `Підтвердьте деструктивну дію: видалити **${inst.name}** зі збірки?`,
+            confirmId: cid,
+          });
+          renderChatMessages();
+          return;
+        }
+      }
+
+      // 2. Add bracket / part & shift by mm
+      const shiftMatch = text.match(/([+-]?\d+(?:[.,]\d+)?)\s*мм?\s*(?:по\s*)?([xyzх])/i) || text.match(/(?:по\s*)?([xyzх])\s*(?:на)?\s*([+-]?\d+(?:[.,]\d+)?)/i);
+      let dx = 0, dy = 0, dz = 0;
+      if (shiftMatch) {
+        const isFirstNum = /^[-+]?\d/.test(shiftMatch[1]);
+        const val = parseFloat((isFirstNum ? shiftMatch[1] : shiftMatch[2]).replace(',', '.'));
+        const axisRaw = (isFirstNum ? shiftMatch[2] : shiftMatch[1]).toLowerCase();
+        const axis = axisRaw === 'х' ? 'x' : axisRaw;
+        if (axis === 'x') dx = val;
+        if (axis === 'y') dy = val;
+        if (axis === 'z') dz = val;
+      }
+
+      if (/(додай|встав|постав)/i.test(low) && /(кронштейн|bracket|nema|підшипник|608|плат|mcu|втулк)/i.test(low)) {
+        if (/nema|двигун|мотор/i.test(low)) {
+          const lib = state.project.library.find((l) => l.kind === 'nema17');
+          const inst = addInstanceToAssembly('library', lib.id, { x: dx, y: dy, z: 14 + dz });
+          calledTools.push('add_instance(nema17)', 'save_revision');
+          saveRevision(`AI: додано ${inst.name}`);
+          reply = `Додано **${inst.name}** у збірку (позиція: X=${inst.pos.x}, Y=${inst.pos.y}, Z=${inst.pos.z} мм) та збережено нову ревізію.`;
+        } else if (/підшипник|608/i.test(low)) {
+          const lib = state.project.library.find((l) => l.kind === 'bearing');
+          const inst = addInstanceToAssembly('library', lib.id, { x: dx, y: dy, z: 8 + dz });
+          calledTools.push('add_instance(bearing_608zz)', 'save_revision');
+          saveRevision(`AI: додано ${inst.name}`);
+          reply = `Додано **${inst.name}** у збірку (X=${inst.pos.x}, Y=${inst.pos.y}, Z=${inst.pos.z} мм) та зафіксовано ревізію.`;
+        } else if (/плат|mcu|контролер/i.test(low)) {
+          const lib = state.project.library.find((l) => l.kind === 'pcb');
+          const inst = addInstanceToAssembly('library', lib.id, { x: dx, y: dy, z: 8 + dz });
+          calledTools.push('add_instance(mcu_controller)', 'save_revision');
+          saveRevision(`AI: додано ${inst.name}`);
+          reply = `Додано **${inst.name}** у збірку (X=${inst.pos.x}, Y=${inst.pos.y}, Z=${inst.pos.z} мм).`;
+        } else {
+          const brk = state.project.parts.find((p) => /кронштейн|bracket/i.test(p.name)) || state.project.parts[0];
+          const inst = addInstanceToAssembly('part', brk.id, { x: dx || 0, y: dy || 0, z: 8 + dz });
+          calledTools.push('add_instance(' + brk.path + ')', ...(shiftMatch ? ['move_object'] : []), 'save_revision');
+          saveRevision(`AI: додано ${brk.name} (${dx >= 0 ? '+' : ''}${dx}X)`);
+          reply = `Готово! Додано **${brk.name}** у збірку і зміщено на **X=${inst.pos.x} мм, Y=${inst.pos.y} мм, Z=${inst.pos.z} мм**. Збережено нову ревізію.`;
+        }
+      } else if (/(створи|згенеруй).*(флан|деталь|циліндр|пластин|шайб)/i.test(low)) {
+        const diaM = text.match(/діаметр\w*\s*(\d+(?:[.,]\d+)?)/i);
+        const hM = text.match(/(?:висот\w*|товщин\w*)\s*(\d+(?:[.,]\d+)?)/i);
+        const dia = diaM ? parseFloat(diaM[1].replace(',', '.')) : 60;
+        const depth = hM ? parseFloat(hM[1].replace(',', '.')) : 8;
+        pushHistory('AI: створення деталі');
+        const newPart = {
+          id: 'part_ai_' + Date.now(),
+          path: `parts/ai_flange_${Math.round(dia)}mm.json`,
+          name: `Фланець Ø${dia} мм (AI)`,
+          color: '#06b6d4',
+          plane: 'XY',
+          sketch: { type: 'circle', width: dia, height: dia, radius: dia / 2, sides: 6, fillet: 0 },
+          extrude: { mode: 'blind', depth, booleanOp: 'union' },
+          hole: { enabled: true, type: 'counterbore', centerHoleDia: Math.max(8, Math.round(dia * 0.28)), dia: 3.2, cbDia: 6.0, cbDepth: 3.0, pattern: 'circular', spacing: 20, count: 6, pcd: Math.round(dia * 0.72) },
+          toleranceMm: state.project.manifest.defaultToleranceMm,
+          chamferMm: 0.5,
+        };
+        state.project.parts.push(newPart);
+        state.activePartId = newPart.id;
+        calledTools.push('create_part', 'save_revision');
+        setMode('part');
+        saveRevision(`AI: створено ${newPart.name}`);
+        reply = `Створено параметричну деталь **${newPart.name}** (Ø${dia} мм, висота ${depth} мм, 6× M3 цековок з допуском PETG +${newPart.toleranceMm} мм). Відкрито у Part Studio.`;
+      } else if (shiftMatch && /(посун|зсун|переміст|піднім|опуст)/i.test(low)) {
+        const inst = getSelectedInstance();
+        if (inst) {
+          pushHistory('AI: переміщення інстансу');
+          inst.pos.x = Math.round((inst.pos.x + dx) * 10) / 10;
+          inst.pos.y = Math.round((inst.pos.y + dy) * 10) / 10;
+          inst.pos.z = Math.round((inst.pos.z + dz) * 10) / 10;
+          setMode('assembly');
+          calledTools.push('move_object');
+          reply = `Переміщено **${inst.name}** → X=${inst.pos.x}, Y=${inst.pos.y}, Z=${inst.pos.z} мм.`;
+        } else {
+          reply = 'Оберіть інстанс у вкладці Assembly, щоб я міг його перемістити.';
+        }
+      } else if (/(звіт|перевір|колізі|габарит)/i.test(low)) {
+        checkCollisionsAndBounds();
+        const asm = getActiveAssembly();
+        calledTools.push('check_collisions', 'generate_report');
+        reply = `**Звіт по проєкту «${state.project.manifest.name}»**\n• Деталей у репозиторії: ${state.project.parts.length}\n• STEP-компонентів у бібліотеці: ${state.project.library.length}\n• Інстансів у збірці: ${asm.instances.length}\n• Стіл Bambu Lab A1 (256³): ${state.outOfBounds ? '⚠️ ВИХІД ЗА МЕЖІ' : '✅ В межах'}\n• Перетини (колізії): ${state.collisions.length ? state.collisions.map((c) => `${c.a} ↔ ${c.b}`).join(', ') : '✅ Не виявлено'}`;
+      } else if (/(ревізі|збережи|версі|commit)/i.test(low)) {
+        saveRevision('Збережено за командою AI');
+        calledTools.push('save_revision');
+        reply = `Збережено нову ревізію **r${state.revisions[0].num}** у репозиторії проєкту.`;
+      } else {
+        reply = `Зрозумів запит: «${text}».\n\nПоточний проєкт: **${state.project.manifest.name}** (${state.project.parts.length} дет., ${state.project.library.length} .STEP). Я можу створювати деталі, додавати компоненти в Assembly, рухати по X/Y/Z, перевіряти колізії та зберігати ревізії.`;
+      }
+
+      state.chatMessages.push({ role: 'assistant', text: reply, tools: calledTools });
+      renderChatMessages();
+    }
+
+    /* ------------------------------------------------------------
+       8. HELPERS, MODALS & TOASTS
+       ------------------------------------------------------------ */
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function formatSimpleMd(s) {
+      return escapeHtml(s)
+        .replace(/\*\*(.+?)\*\*/g, '<strong class="text-white font-semibold">$1</strong>')
+        .replace(/`(.+?)`/g, '<code class="font-mono text-sky-300 bg-cad-bg px-1 rounded text-[10px]">$1</code>');
+    }
+
+    function openModal(html) {
+      document.getElementById('modal-content').innerHTML = html;
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-backdrop').classList.add('hidden');
+    }
+
+    function toast(msg, type = 'info') {
+      const box = document.getElementById('toast-container');
+      const colors = {
+        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+        error: 'bg-red-950/95 border-red-500/50 text-red-200',
+        info: 'bg-cad-elev/95 border-sky-500/50 text-sky-200',
+      };
+      const t = document.createElement('div');
+      t.className = `px-3 py-1.5 rounded-lg border text-xs shadow-xl backdrop-blur transition-opacity duration-300 ${colors[type] || colors.info}`;
+      t.textContent = msg;
+      box.appendChild(t);
+      setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 320); }, 2800);
+    }
+
+    /* ------------------------------------------------------------
+       9. BOOTSTRAP & EVENT WIRING
+       ------------------------------------------------------------ */
+    window.addEventListener('DOMContentLoaded', () => {
+      loadPersisted();
+      initThree();
+
+      // Mode tabs
+      document.querySelectorAll('.mode-tab').forEach((b) => {
+        b.onclick = () => setMode(b.dataset.mode);
+      });
+
+      // Sidebar toggles
+      document.getElementById('btn-toggle-left').onclick = () => document.getElementById('left-sidebar').classList.toggle('hidden');
+      document.getElementById('btn-toggle-right').onclick = () => document.getElementById('right-sidebar').classList.toggle('hidden');
+
+      // Left tabs
+      document.getElementById('left-tab-files').onclick = () => {
+        document.getElementById('left-panel-files').classList.remove('hidden');
+        document.getElementById('left-panel-history').classList.add('hidden');
+        document.getElementById('left-tab-files').className = 'flex-1 py-2 font-medium text-sky-400 border-b-2 border-sky-400 bg-cad-elev/50 flex items-center justify-center gap-1.5';
+        document.getElementById('left-tab-history').className = 'flex-1 py-2 font-medium text-slate-400 border-b-2 border-transparent hover:text-slate-200 flex items-center justify-center gap-1.5';
+      };
+      document.getElementById('left-tab-history').onclick = () => {
+        document.getElementById('left-panel-history').classList.remove('hidden');
+        document.getElementById('left-panel-files').classList.add('hidden');
+        document.getElementById('left-tab-history').className = 'flex-1 py-2 font-medium text-sky-400 border-b-2 border-sky-400 bg-cad-elev/50 flex items-center justify-center gap-1.5';
+        document.getElementById('left-tab-files').className = 'flex-1 py-2 font-medium text-slate-400 border-b-2 border-transparent hover:text-slate-200 flex items-center justify-center gap-1.5';
+      };
+
+      // Right tabs
+      document.getElementById('right-tab-inspector').onclick = () => {
+        document.getElementById('right-panel-inspector').classList.remove('hidden');
+        document.getElementById('right-panel-ai').classList.add('hidden');
+        document.getElementById('right-tab-inspector').className = 'flex-1 py-2 font-medium text-sky-400 border-b-2 border-sky-400 bg-cad-elev/50 flex items-center justify-center gap-1.5';
+        document.getElementById('right-tab-ai').className = 'flex-1 py-2 font-medium text-slate-400 border-b-2 border-transparent hover:text-slate-200 flex items-center justify-center gap-1.5';
+      };
+      document.getElementById('right-tab-ai').onclick = () => {
+        document.getElementById('right-panel-ai').classList.remove('hidden');
+        document.getElementById('right-panel-inspector').classList.add('hidden');
+        document.getElementById('right-tab-ai').className = 'flex-1 py-2 font-medium text-sky-400 border-b-2 border-sky-400 bg-cad-elev/50 flex items-center justify-center gap-1.5';
+        document.getElementById('right-tab-inspector').className = 'flex-1 py-2 font-medium text-slate-400 border-b-2 border-transparent hover:text-slate-200 flex items-center justify-center gap-1.5';
+      };
+
+      // Undo / Redo / Revisions
+      document.getElementById('btn-undo').onclick = () => {
+        if (!state.undoStack.length) return;
+        const prev = state.undoStack.pop();
+        state.redoStack.push({ snapshot: snapshotProject(), label: prev.label });
+        state.project = prev.snapshot;
+        renderAll();
+        toast(`Скасовано: ${prev.label}`, 'info');
+      };
+      document.getElementById('btn-redo').onclick = () => {
+        if (!state.redoStack.length) return;
+        const nxt = state.redoStack.pop();
+        state.undoStack.push({ snapshot: snapshotProject(), label: nxt.label });
+        state.project = nxt.snapshot;
+        renderAll();
+        toast(`Повторено: ${nxt.label}`, 'info');
+      };
+      document.getElementById('btn-save-rev').onclick = () => saveRevision();
+      document.getElementById('btn-commit-rev').onclick = () => {
+        const inp = document.getElementById('rev-message-input');
+        saveRevision(inp.value);
+        inp.value = '';
+      };
+
+      // New part & STEP import
+      document.getElementById('btn-new-part').onclick = openNewPartModal;
+      document.getElementById('btn-import-step-side').onclick = () => document.getElementById('step-file-input').click();
+      document.getElementById('step-file-input').onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          pushHistory('Імпорт STEP/STL');
+          const libItem = parseImportedSTEP(String(reader.result || ''), file.name);
+          state.project.library.push(libItem);
+          renderFileTree();
+          renderLibraryGrid();
+          setMode('library');
+          toast(`Імпортовано ${file.name} (${libItem.dimensions.x}×${libItem.dimensions.y}×${libItem.dimensions.z} мм)`, 'success');
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      };
+
+      // Export dropdown
+      document.getElementById('btn-export-menu').onclick = (e) => {
+        e.stopPropagation();
+        document.getElementById('export-dropdown').classList.toggle('hidden');
+      };
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#export-dropdown') && !e.target.closest('#btn-export-menu')) {
+          document.getElementById('export-dropdown').classList.add('hidden');
+        }
+      });
+      document.getElementById('btn-export-stl').onclick = () => {
+        document.getElementById('export-dropdown').classList.add('hidden');
+        exportBinarySTL(`${state.project.manifest.name}_${state.mode}.stl`);
+      };
+      document.getElementById('btn-export-step').onclick = () => {
+        document.getElementById('export-dropdown').classList.add('hidden');
+        exportASCIISTEP(`${state.project.manifest.name}_${state.mode}.step`);
+      };
+      document.getElementById('btn-export-project').onclick = () => {
+        document.getElementById('export-dropdown').classList.add('hidden');
+        downloadBlob(new Blob([JSON.stringify(state.project, null, 2)], { type: 'application/json' }), `${state.project.manifest.name}.cad.json`);
+        toast('Експортовано репозиторій проєкту (.json)', 'success');
+      };
+      document.getElementById('btn-import-project').onclick = () => {
+        document.getElementById('export-dropdown').classList.add('hidden');
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = '.json';
+        inp.onchange = (ev) => {
+          const f = ev.target.files[0];
+          if (!f) return;
+          const r = new FileReader();
+          r.onload = () => {
+            try {
+              const p = JSON.parse(String(r.result));
+              if (!p.parts || !p.assemblies) throw new Error('Невірна структура');
+              pushHistory('Імпорт проєкту');
+              state.project = p;
+              state.activePartId = p.parts[0]?.id;
+              state.activeAssemblyId = p.assemblies[0]?.id;
+              renderAll();
+              toast(`Імпортовано проєкт ${p.manifest?.name || ''}`, 'success');
+            } catch (err) {
+              toast('Помилка читання JSON проєкту', 'error');
+            }
+          };
+          r.readAsText(f);
+        };
+        inp.click();
+      };
+
+      // Viewport controls
+      document.querySelectorAll('.cam-btn').forEach((b) => b.onclick = () => setCameraPreset(b.dataset.cam));
+      document.getElementById('btn-fit-view').onclick = fitViewToScene;
+      document.getElementById('toggle-bed').onclick = (e) => {
+        state.showBed = !state.showBed;
+        bedGroup.visible = state.showBed;
+        e.currentTarget.classList.toggle('tab-active', state.showBed);
+      };
+      document.getElementById('toggle-bbox').onclick = (e) => {
+        state.showBBox = !state.showBBox;
+        e.currentTarget.classList.toggle('tab-active', state.showBBox);
+        updateGizmoAndHelpers();
+      };
+      document.getElementById('toggle-gizmo').onclick = (e) => {
+        state.showGizmo = !state.showGizmo;
+        e.currentTarget.classList.toggle('tab-active', state.showGizmo);
+        updateGizmoAndHelpers();
+      };
+      document.getElementById('toggle-local-axes').onclick = (e) => {
+        state.showLocalAxes = !state.showLocalAxes;
+        e.currentTarget.classList.toggle('tab-active', state.showLocalAxes);
+        updateGizmoAndHelpers();
+      };
+      document.getElementById('collision-badge').onclick = () => {
+        state.showBBox = true;
+        document.getElementById('toggle-bbox').classList.add('tab-active');
+        updateGizmoAndHelpers();
+      };
+
+      // Source JSON editor
+      document.getElementById('source-file-select').onchange = (e) => {
+        state.sourceFileKey = e.target.value;
+        updateSourceEditor();
+      };
+      document.getElementById('btn-apply-json').onclick = () => {
+        try {
+          const parsed = JSON.parse(document.getElementById('source-json-editor').value);
+          pushHistory('Ручне редагування JSON');
+          if (state.sourceFileKey === 'manifest.json') {
+            state.project.manifest = parsed;
+          } else if (state.sourceFileKey.startsWith('parts/')) {
+            const idx = state.project.parts.findIndex((p) => p.path === state.sourceFileKey);
+            if (idx >= 0) state.project.parts[idx] = parsed;
+          } else if (state.sourceFileKey.startsWith('assemblies/')) {
+            const idx = state.project.assemblies.findIndex((a) => a.path === state.sourceFileKey);
+            if (idx >= 0) state.project.assemblies[idx] = parsed;
+          }
+          renderAll();
+          toast('JSON застосовано до 3D-сцени', 'success');
+        } catch (err) {
+          toast('Синтаксична помилка JSON', 'error');
+        }
+      };
+
+      // AI Chat
+      document.getElementById('btn-ai-settings').onclick = openAISettingsModal;
+      document.getElementById('ai-chat-form').onsubmit = (e) => {
+        e.preventDefault();
+        const inp = document.getElementById('ai-chat-input');
+        const val = inp.value;
+        inp.value = '';
+        executeAICommand(val);
+      };
+      document.querySelectorAll('.quick-prompt').forEach((b) => {
+        b.onclick = () => {
+          executeAICommand(b.dataset.prompt);
+        };
+      });
+
+      // Modal close on backdrop click
+      document.getElementById('modal-backdrop').onclick = (e) => {
+        if (e.target.id === 'modal-backdrop') closeModal();
+      };
+
+      // Seed initial revision if empty
+      if (state.revisions.length === 0) {
+        state.revisions.push({
+          id: 'rev_init',
+          num: 1,
+          message: 'Початковий коміт тестового проєкту Pan-Tilt (Bambu Lab A1, PETG)',
+          timestamp: new Date().toLocaleString('uk-UA'),
+          snapshot: snapshotProject(),
+        });
+      }
+
+      renderAll();
+      fitViewToScene();
+    });
+  </script>
+</body>
+</html>

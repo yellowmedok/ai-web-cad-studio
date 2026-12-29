@@ -1,0 +1,21 @@
+{
+  "id": "part_nema17_bracket",
+  "path": "parts/nema17_bracket.json",
+  "name": "Кронштейн NEMA 17",
+  "plane": "XY",
+  "sketch": { "type": "rounded_rect", "width": 48, "height": 48, "fillet": 4 },
+  "extrude": { "mode": "blind", "depth": 6, "booleanOp": "union" },
+  "hole": {
+    "enabled": true,
+    "type": "counterbore",
+    "centerHoleDia": 22.0,
+    "dia": 3.2,
+    "cbDia": 6.0,
+    "cbDepth": 3.0,
+    "pattern": "grid2x2",
+    "spacing": 31,
+    "count": 4
+  },
+  "toleranceMm": 0.2,
+  "chamferMm": 0.6
+}

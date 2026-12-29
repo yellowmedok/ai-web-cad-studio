@@ -1,0 +1,10 @@
+{
+  "id": "asm_main",
+  "path": "assemblies/pan_tilt_base.json",
+  "name": "Базова збірка Pan-Tilt",
+  "instances": [
+    { "id": "inst_base", "refType": "part", "refId": "part_base_plate", "pos": { "x": 0, "y": 0, "z": 0 }, "rot": { "x": 0, "y": 0, "z": 0 } },
+    { "id": "inst_bracket", "refType": "part", "refId": "part_nema17_bracket", "pos": { "x": -24, "y": 0, "z": 8 }, "rot": { "x": 0, "y": 0, "z": 0 } },
+    { "id": "inst_nema", "refType": "library", "refId": "lib_nema17", "pos": { "x": -24, "y": 0, "z": 14 }, "rot": { "x": 0, "y": 0, "z": 0 } }
+  ]
+}

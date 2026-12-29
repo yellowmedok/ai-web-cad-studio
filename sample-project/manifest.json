@@ -1,0 +1,9 @@
+{
+  "name": "pan_tilt_device",
+  "version": "1.0.0",
+  "units": "mm",
+  "printer": "Bambu Lab A1 (256x256x256)",
+  "material": "PETG",
+  "defaultToleranceMm": 0.2,
+  "nozzleMm": 0.4
+}
