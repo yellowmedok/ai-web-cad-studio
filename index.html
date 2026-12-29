@@ -89,6 +89,37 @@
 </head>
 <body class="flex flex-col h-screen w-screen bg-cad-bg text-slate-200 select-none">
 
+  <!-- GITHUB AUTH GATE (LOCKED TO @yellowmedok) -->
+  <div id="auth-gate" class="fixed inset-0 z-[100] bg-cad-bg/98 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-cad-panel border border-cad-border rounded-2xl shadow-2xl p-6 space-y-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-cyan-400 flex items-center justify-center text-slate-950 font-bold text-sm shadow">CAD</div>
+        <div>
+          <h1 class="text-sm font-semibold text-white">AI Web-CAD Studio</h1>
+          <p class="text-[11px] text-slate-400">Вхід лише для <span class="font-mono text-sky-400">@yellowmedok</span></p>
+        </div>
+      </div>
+      <form id="auth-form" class="space-y-3">
+        <label class="block space-y-1 text-xs text-slate-300">
+          <span>GitHub Personal Access Token</span>
+          <input id="auth-token-input" type="password" autocomplete="current-password" placeholder="github_pat_... або ghp_..." class="cad-input py-2 font-mono text-xs" required />
+        </label>
+        <label class="flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer">
+          <input id="auth-remember" type="checkbox" checked class="accent-sky-500" />
+          <span>Запам'ятати на цьому пристрої</span>
+        </label>
+        <div id="auth-error" class="hidden text-[11px] text-red-300 bg-red-950/50 border border-red-500/40 rounded-lg px-2.5 py-2"></div>
+        <button id="auth-submit-btn" type="submit" class="cad-btn cad-btn-primary w-full py-2 text-xs font-semibold">
+          <i data-lucide="lock-open" class="w-3.5 h-3.5"></i><span>Увійти через GitHub</span>
+        </button>
+      </form>
+      <div class="pt-2 border-t border-cad-border text-[10px] text-slate-400 leading-relaxed space-y-1">
+        <p>Токен перевіряється напряму через GitHub API (<code class="text-slate-300">api.github.com/user</code>) і зберігається лише локально у вашому браузері.</p>
+        <p>Достатньо створити <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener" class="text-sky-400 hover:underline">Fine-grained PAT</a> без жодних прав на репозиторії (Public Repositories: read-only).</p>
+      </div>
+    </div>
+  </div>
+
   <!-- TOP TOOLBAR -->
   <header class="h-12 shrink-0 bg-cad-panel border-b border-cad-border px-2.5 flex items-center justify-between gap-2 z-40">
     <div class="flex items-center gap-2 min-w-0">
@@ -169,6 +200,14 @@
             </button>
           </div>
         </div>
+      </div>
+
+      <div id="user-badge" class="hidden sm:flex items-center gap-1.5 pl-1.5 pr-1 py-0.5 rounded-lg bg-cad-bg border border-cad-border text-[11px]">
+        <img id="user-avatar" src="" alt="" class="w-5 h-5 rounded-full hidden" />
+        <span id="user-login" class="font-mono text-sky-300">@yellowmedok</span>
+        <button id="btn-logout" class="p-1 rounded hover:bg-cad-hover text-slate-400 hover:text-red-300" title="Вийти з профілю">
+          <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+        </button>
       </div>
 
       <button id="btn-toggle-right" class="cad-btn px-2 py-1.5" title="Показати/сховати інспектор і AI-чат">
@@ -2636,7 +2675,107 @@
     /* ------------------------------------------------------------
        9. BOOTSTRAP & EVENT WIRING
        ------------------------------------------------------------ */
-    window.addEventListener('DOMContentLoaded', () => {
+    /* ------------------------------------------------------------
+       8.5. GITHUB PROFILE AUTH GATE (LOCKED TO @yellowmedok)
+       ------------------------------------------------------------ */
+    const ALLOWED_GITHUB_USER = 'yellowmedok';
+    const TOKEN_STORAGE_KEY = 'ai_webcad_gh_pat';
+    let workspaceBooted = false;
+
+    async function verifyGitHubToken(token) {
+      const res = await fetch('https://api.github.com/user', {
+        headers: {
+          Authorization: 'Bearer ' + token,
+          Accept: 'application/vnd.github+json',
+        },
+      });
+      if (!res.ok) {
+        throw new Error(res.status === 401 ? 'Невірний або прострочений GitHub токен.' : 'Помилка GitHub API (' + res.status + ').');
+      }
+      const user = await res.json();
+      if (!user || !user.login || user.login.toLowerCase() !== ALLOWED_GITHUB_USER) {
+        throw new Error('Доступ заборонено: токен належить @' + (user && user.login ? user.login : 'unknown') + ', а не @' + ALLOWED_GITHUB_USER + '.');
+      }
+      return user;
+    }
+
+    function unlockAppForUser(user) {
+      document.getElementById('auth-gate').classList.add('hidden');
+      const badge = document.getElementById('user-badge');
+      const avatar = document.getElementById('user-avatar');
+      const loginEl = document.getElementById('user-login');
+      if (badge) badge.classList.remove('hidden');
+      if (loginEl) loginEl.textContent = '@' + user.login;
+      if (avatar && user.avatar_url) {
+        avatar.src = user.avatar_url;
+        avatar.classList.remove('hidden');
+      }
+      if (!workspaceBooted) {
+        workspaceBooted = true;
+        bootWorkspace();
+      }
+    }
+
+    function lockAppAndLogout() {
+      try {
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      } catch (e) {}
+      document.getElementById('auth-gate').classList.remove('hidden');
+      document.getElementById('auth-token-input').value = '';
+      document.getElementById('auth-error').classList.add('hidden');
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      if (window.lucide) lucide.createIcons();
+      const authForm = document.getElementById('auth-form');
+      const authErr = document.getElementById('auth-error');
+      const authBtn = document.getElementById('auth-submit-btn');
+      const logoutBtn = document.getElementById('btn-logout');
+      if (logoutBtn) logoutBtn.onclick = lockAppAndLogout;
+
+      authForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const token = document.getElementById('auth-token-input').value.trim();
+        const remember = document.getElementById('auth-remember').checked;
+        if (!token) return;
+        authErr.classList.add('hidden');
+        authBtn.disabled = true;
+        authBtn.textContent = 'Перевірка профілю...';
+        try {
+          const user = await verifyGitHubToken(token);
+          try {
+            if (remember) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+            else sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+          } catch (err) {}
+          unlockAppForUser(user);
+        } catch (err) {
+          authErr.textContent = err.message || 'Не вдалося увійти.';
+          authErr.classList.remove('hidden');
+        } finally {
+          authBtn.disabled = false;
+          authBtn.innerHTML = '<i data-lucide="lock-open" class="w-3.5 h-3.5"></i><span>Увійти через GitHub</span>';
+          if (window.lucide) lucide.createIcons();
+        }
+      };
+
+      // auto-login if valid token already saved on this device
+      let savedToken = null;
+      try {
+        savedToken = localStorage.getItem(TOKEN_STORAGE_KEY) || sessionStorage.getItem(TOKEN_STORAGE_KEY);
+      } catch (e) {}
+      if (savedToken) {
+        try {
+          const user = await verifyGitHubToken(savedToken);
+          unlockAppForUser(user);
+          return;
+        } catch (e) {
+          lockAppAndLogout();
+        }
+      }
+    });
+
+    function bootWorkspace() {
       loadPersisted();
       initThree();
 
@@ -2859,7 +2998,7 @@
 
       renderAll();
       fitViewToScene();
-    });
+    }
   </script>
 </body>
 </html>
